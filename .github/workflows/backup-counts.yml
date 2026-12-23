@@ -19,12 +19,12 @@ jobs:
           token: ${{ secrets.GH_PAT || github.token }}
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
       - name: counts を更新する
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: |
-          npm install && node ./node_modules/.bin/firebase database:get -o counts.json /counts && echo "$(date '+%F'),$(jq '[.[] | .count] | add' counts.json)" >> dataset/firebase/counts.csv
+          npm ci && node ./node_modules/.bin/firebase database:get -o counts.json /counts && echo "$(date '+%F'),$(jq '[.[] | .count] | add' counts.json)" >> dataset/firebase/counts.csv
       - name: Diff
         id: diff
         run: |

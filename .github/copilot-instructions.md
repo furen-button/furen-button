@@ -12,11 +12,11 @@
 - レスポンシブデザイン対応
 
 ### 技術スタック
-- **フロントエンド**: React 18 + TypeScript + Vite
+- **フロントエンド**: React 19 + TypeScript + Vite
 - **UIライブラリ**: Material-UI (MUI)
 - **アニメーション**: GSAP
 - **バックエンド**: Firebase Functions
-- **ホスティング**: Firebase Hosting
+- **ホスティング**: GitHub Pages
 - **データ管理**: YAML形式での音声データ管理
 
 ### プロジェクト構造

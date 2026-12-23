@@ -27,16 +27,7 @@ add:
 
 .PHONY: add
 
-update_video_list:
-	# 説明: チャンネルの動画情報から dataset/sources.yml を作成するスクリプト。ローカル用
-	./scripts/get_youtube_channel_video_list/local.sh
-
-.PHONY: update_video_list
-
 rss_push_item:
 	ruby -ryaml -rdate -e 'YAML.dump(YAML.load_file("dataset/rss.yml").push({url: "https://furen-button.github.io/furen-button/", title: "", source_url: "https://www.youtube.com/watch?v=", updated: "#{Date.today}"}).map { |d| d.transform_keys(&:to_s) }, File.open("dataset/rss.yml", "w"))'
 
 .PHONY: rss_push_item
-
-normalize_wav:
-	./scripts/normalize_wav_files/normalize.sh
