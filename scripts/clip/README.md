@@ -1,5 +1,25 @@
 # クリップの追加
 
+- 範囲やセリフを画面で確かめながら足す → [下書きと確認画面](#下書きと確認画面)
+- 範囲もセリフも決まっている → [直接足す](#直接足す)
+
+## 下書きと確認画面
+
+```bash
+npm run clip:draft -- --url "https://www.youtube.com/watch?v=SpsS5X_DUjE" --start 0:01:24
+npm run clip:review
+```
+
+1. `clip:draft` が範囲の前後 10 秒まで動画を取り、文字起こしをして `drafts/` に置く。必要なのは URL と開始時刻だけ。`--file` で一覧も渡せる（項目は下の表と同じ。`note` にメモを書ける）。
+2. `clip:review` が http://localhost:5190/ に確認画面を開く。文字起こしの語を押すと範囲とセリフが入る。波形の端をドラッグして直し、カテゴリを選ぶ。
+3. 「採用する」を押したものだけが、公開用のデータに入る。
+
+- 直した内容は自動で保存する。`drafts/` は Git 管理外で、採用か削除をすると消える。
+- 文字起こしには `whisper` コマンドを使う。無ければ文字起こしなしで下書きを作る。時刻と語は目安なので、必ず聞いて直す。モデルは環境変数 `WHISPER_MODEL`（既定は turbo）。
+- 新しいカテゴリは画面では作れない。「直接足す」の `--new-category` を使う。
+
+## 直接足す
+
 YouTube の URL と時刻を渡すと、次のことをまとめて行う。
 
 1. 動画の必要な区間だけを取得する
@@ -9,13 +29,13 @@ YouTube の URL と時刻を渡すと、次のことをまとめて行う。
 
 `npm install` のほかに、yt-dlp と ffmpeg (ffprobe を含む) が必要。
 
-## 1 件ずつ
+### 1 件ずつ
 
 ```bash
 npm run clip:add -- --url "https://www.youtube.com/watch?v=SpsS5X_DUjE" --start 0:01:23.466 --end 0:01:27.816 --name "見てるよ〜" --category miteruyo
 ```
 
-## まとめて
+### まとめて
 
 ```yaml
 # clips.yml
@@ -34,7 +54,7 @@ npm run clip:add -- --url "https://www.youtube.com/watch?v=SpsS5X_DUjE" --start 
 npm run clip:add -- --file clips.yml
 ```
 
-## 項目
+### 項目
 
 | 項目 | 内容 |
 |---|---|

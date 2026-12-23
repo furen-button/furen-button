@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<link rel="icon" href="data:,">
+<title>クリップの下書き</title>
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#f6f5f3, #1b1a1d); --panel: light-dark(#fff, #262429); --line: light-dark(#d9d5d0, #454049);
+  --sub: light-dark(#6a645f, #aaa3ad); --accent: light-dark(#b3203a, #ff8093); --on: light-dark(#fff, #1b1a1d); }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; display: grid; grid-template-columns: 280px 1fr; background: var(--bg); font: 14px/1.6 system-ui, sans-serif; }
+nav { overflow-y: auto; border-right: 1px solid var(--line); padding: 12px; }
+h1 { font-size: 15px; margin: 0 0 8px; }
+nav button { display: block; width: 100%; text-align: left; margin-bottom: 6px; }
+nav button[aria-current=true] { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
+nav small, .sub { color: var(--sub); font-size: 12px; }
+nav small { display: block; }
+main { overflow-y: auto; padding: 16px 20px; }
+#editor { max-width: 960px; }
+button, input { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+button { cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on); font-weight: 600; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+video { display: block; height: 240px; max-width: 100%; background: #000; border-radius: 6px; }
+canvas { display: block; width: 100%; height: 120px; margin-top: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; touch-action: none; cursor: crosshair; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.field { display: grid; grid-template-columns: 90px 1fr; gap: 8px; align-items: center; margin-top: 10px; }
+.time { width: 110px; font-variant-numeric: tabular-nums; }
+#transcript button { padding: 2px 8px; }
+#categories button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on); }
+#bar { position: sticky; bottom: -16px; max-width: 960px; margin: 12px 0 -16px; padding: 8px 0 16px; background: var(--bg); border-top: 1px solid var(--line); }
+#message { min-height: 1.6em; margin: 0 0 6px; white-space: pre-line; }
+#message.error, #warning { color: var(--accent); }
+footer { display: flex; gap: 8px; }
+footer .danger { margin-left: auto; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<nav><h1>下書き <span id="count"></span></h1><div id="list"></div></nav>
+<main>
+  <p id="empty" hidden>下書きはありません。<code>npm run clip:draft</code> で作れます。</p>
+  <div id="editor" hidden>
+    <h1 id="title"></h1>
+    <p class="sub"><a id="link" target="_blank" rel="noreferrer">YouTube で見る</a> <span id="note"></span></p>
+    <p id="warning" hidden></p>
+    <video id="video" playsinline></video>
+    <canvas id="wave" aria-label="波形。ドラッグで範囲の端を動かす"></canvas>
+    <div class="row">
+      <button id="before">◀ 前に10秒広げる</button>
+      <label>開始 <input class="time" id="start" type="number" step="0.05"></label>
+      <label>終了 <input class="time" id="end" type="number" step="0.05"></label>
+      <span id="length" class="sub"></span>
+      <button id="play">▶ 範囲を再生 (Space)</button>
+      <button id="playTail">▶ 終わりの1秒</button>
+      <button id="after">後ろに10秒広げる ▶</button>
+    </div>
+    <div class="row" id="transcript"></div>
+    <div class="field"><label for="name">セリフ</label><input id="name"></div>
+    <div class="field"><label for="ruby">読み</label><div style="display:flex;gap:8px"><input id="ruby" style="flex:1" placeholder="空なら自動で作る"><button id="makeRuby">セリフから作る</button></div></div>
+    <div class="field"><span>カテゴリ</span><div class="row" id="categories" style="margin:0"></div></div>
+    <div class="field"><label for="tag">フォルダ名</label><input id="tag"></div>
+  </div>
+  <div id="bar">
+    <p id="message" role="status"></p>
+    <footer id="footer" hidden><button class="primary" id="adopt">採用する</button><button id="skip">次の下書きへ</button><button class="danger" id="delete">下書きを消す</button></footer>
+  </div>
+</main>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const video = $('video');
+const canvas = $('wave');
+const HANDLE_PX = 12;
+let drafts = [];
+let categories = [];
+let current = null;
+let peaks = null;
+let stopAt = null;
+let saveTimer = null;
+let loadId = 0;
+
+async function api(action, body) {
+  const res = await fetch(`/api/${action}`, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+
+function say(text, error = false) {
+  $('message').textContent = text;
+  $('message').classList.toggle('error', error);
+}
+
+const round = (sec) => Math.round(sec * 1000) / 1000;
+const clock = (sec) => `${Math.floor(sec / 3600)}:${String(Math.floor(sec / 60) % 60).padStart(2, '0')}:${String(Math.floor(sec) % 60).padStart(2, '0')}`;
+
+function renderList() {
+  $('count').textContent = `${drafts.length} 件`;
+  $('list').replaceChildren(...drafts.map((d) => {
+    const button = document.createElement('button');
+    button.textContent = d.name || '（セリフなし）';
+    button.setAttribute('aria-current', d === current);
+    const small = document.createElement('small');
+    small.textContent = `${clock(d.start)}・${d.category.join(', ') || 'カテゴリなし'}・${d.title || d.videoId}`;
+    button.append(small);
+    button.onclick = () => select(d);
+    return button;
+  }));
+  $('empty').hidden = drafts.length > 0;
+  $('editor').hidden = $('footer').hidden = !current;
+}
+
+function draw() {
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const scale = devicePixelRatio;
+  if (canvas.width !== Math.round(width * scale)) {
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+  }
+  const g = canvas.getContext('2d');
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  g.clearRect(0, 0, width, height);
+  if (!current) return;
+  const accent = getComputedStyle($('warning')).color;
+  const x = (sec) => (sec - current.window.start) / (current.window.end - current.window.start) * width;
+  g.fillStyle = accent;
+  g.globalAlpha = .15;
+  g.fillRect(x(current.start), 0, x(current.end) - x(current.start), height);
+  g.globalAlpha = 1;
+  g.fillStyle = getComputedStyle($('length')).color;
+  if (peaks) {
+    for (let i = 0; i < width; i++) {
+      const from = Math.floor(i / width * peaks.length);
+      const to = Math.max(from + 1, Math.floor((i + 1) / width * peaks.length));
+      let peak = 0;
+      for (let j = from; j < to; j++) peak = Math.max(peak, peaks[j]);
+      const h = Math.max(1, Math.sqrt(peak) * (height - 8));
+      g.fillRect(i, (height - h) / 2, 1, h);
+    }
+  }
+  g.fillStyle = accent;
+  g.fillRect(x(current.start) - 1, 0, 3, height);
+  g.fillRect(x(current.end) - 1, 0, 3, height);
+  g.fillStyle = getComputedStyle(document.body).color;
+  g.fillRect(x(current.window.start + video.currentTime), 0, 1, height);
+}
+
+// 音の大きさの山。小さい声も見えるように、いちばん大きい所を 1 にする。
+async function loadWave(buffer) {
+  const audio = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(buffer);
+  const data = audio.getChannelData(0);
+  const size = 80;
+  const result = new Float32Array(Math.ceil(data.length / size));
+  let max = 1e-6;
+  for (let i = 0; i < data.length; i++) {
+    const v = Math.abs(data[i]);
+    const j = Math.floor(i / size);
+    if (v > result[j]) result[j] = v;
+    if (v > max) max = v;
+  }
+  return result.map((v) => v / max);
+}
+
+async function loadVideo(draft) {
+  const id = ++loadId;
+  peaks = null;
+  const res = await fetch(`/video/${draft.id}`);
+  if (!res.ok) throw new Error('動画を読めません');
+  const blob = await res.blob();
+  if (id !== loadId) return;
+  if (video.src) URL.revokeObjectURL(video.src);
+  video.src = URL.createObjectURL(blob);
+  video.currentTime = draft.start - draft.window.start;
+  const wave = await loadWave(await blob.arrayBuffer());
+  if (id !== loadId) return;
+  peaks = wave;
+  draw();
+}
+
+function showRange() {
+  $('start').value = current.start.toFixed(3);
+  $('end').value = current.end.toFixed(3);
+  $('length').textContent = `${(current.end - current.start).toFixed(2)} 秒`;
+  draw();
+}
+
+function setRange(start, end) {
+  const { window: w } = current;
+  current.start = round(Math.min(Math.max(start, w.start), w.end - .2));
+  current.end = round(Math.max(Math.min(end, w.end), current.start + .2));
+  showRange();
+  changed();
+}
+
+// 文字起こしの時刻は無音を含むことがあるので、範囲の両端の静かな所を除く。
+function trimQuiet(start, end) {
+  if (!peaks) return [start, end];
+  const rate = peaks.length / (current.window.end - current.window.start);
+  const from = Math.max(0, Math.floor((start - current.window.start) * rate));
+  const part = peaks.slice(from, Math.ceil((end - current.window.start) * rate));
+  const limit = Math.max(...part) * .2;
+  const first = part.findIndex((v) => v >= limit);
+  const last = part.findLastIndex((v) => v >= limit);
+  return first < 0 ? [start, end] : [current.window.start + (from + first) / rate, current.window.start + (from + last + 1) / rate];
+}
+
+function renderTranscript() {
+  $('transcript').replaceChildren(...current.transcript.map((s) => {
+    const button = document.createElement('button');
+    button.textContent = s.text;
+    button.title = `${clock(s.start)} から。押すと範囲とセリフをここに合わせる`;
+    button.onclick = () => {
+      $('name').value = current.name = s.text;
+      $('ruby').value = current.ruby = '';
+      const [start, end] = trimQuiet(s.start, s.end);
+      setRange(start - .05, end + .15);
+      play(current.start);
+    };
+    return button;
+  }));
+}
+
+function renderCategories() {
+  $('categories').replaceChildren(...categories.map((name) => {
+    const button = document.createElement('button');
+    button.textContent = name;
+    button.setAttribute('aria-pressed', current.category.includes(name));
+    button.onclick = () => {
+      current.category = current.category.includes(name) ? current.category.filter((c) => c !== name) : [...current.category, name];
+      button.setAttribute('aria-pressed', current.category.includes(name));
+      changed();
+    };
+    return button;
+  }));
+}
+
+async function select(draft) {
+  await save();
+  video.pause();
+  stopAt = null;
+  current = draft ?? null;
+  renderList();
+  if (!current) return;
+  say('');
+  $('title').textContent = current.title || current.videoId;
+  $('link').href = `https://www.youtube.com/watch?v=${current.videoId}&t=${Math.floor(current.start)}`;
+  $('note').textContent = current.note;
+  $('warning').hidden = current.overlaps.length === 0;
+  $('warning').textContent = `同じ場面のクリップが公開済みです: ${current.overlaps.join('、')}`;
+  $('name').value = current.name;
+  $('ruby').value = current.ruby;
+  $('tag').value = current.fixedTag || current.tag;
+  $('tag').placeholder = current.videoId;
+  $('tag').disabled = Boolean(current.fixedTag);
+  renderTranscript();
+  renderCategories();
+  showRange();
+  await loadVideo(current).catch((error) => say(error.message, true));
+}
+
+function changed() {
+  renderList();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => save().catch((error) => say(error.message, true)), 500);
+}
+
+async function save() {
+  if (saveTimer === null) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const { id, start, end, name, ruby, category, tag } = current;
+  await api('save', { id, start, end, name, ruby, category, tag });
+}
+
+function play(from) {
+  stopAt = current.end;
+  video.currentTime = from - current.window.start;
+  video.play();
+  const tick = () => {
+    if (stopAt !== null && current.window.start + video.currentTime >= stopAt) {
+      video.pause();
+      stopAt = null;
+    }
+    draw();
+    if (!video.paused) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function toggle() {
+  if (video.paused) play(current.start);
+  else video.pause();
+}
+
+function leave(draft) {
+  const i = drafts.indexOf(draft);
+  drafts.splice(i, 1);
+  current = null;
+  return select(drafts[i] ?? drafts[i - 1]);
+}
+
+// 通信中は二重に押せないようにし、失敗は画面に出す。
+async function busy(button, label, task) {
+  const text = button.textContent;
+  say('');
+  button.disabled = true;
+  button.textContent = label;
+  try {
+    await task();
+  } catch (error) {
+    say(error.message, true);
+  } finally {
+    button.disabled = false;
+    button.textContent = text;
+  }
+}
+
+$('adopt').onclick = () => busy($('adopt'), '登録しています…', async () => {
+  const draft = current;
+  await save();
+  const { fileName, gain } = await api('adopt', { id: draft.id });
+  if (current === draft) await leave(draft);
+  else { drafts.splice(drafts.indexOf(draft), 1); renderList(); }
+  say(`採用しました: ${fileName}${gain === null ? '（短くて音量を測れないので、元の音量のままです）' : ''}`);
+});
+
+let deleteTimer = null;
+$('delete').onclick = () => {
+  if (deleteTimer === null) {
+    $('delete').textContent = 'もう一度押すと消えます';
+    deleteTimer = setTimeout(() => { deleteTimer = null; $('delete').textContent = '下書きを消す'; }, 4000);
+    return;
+  }
+  clearTimeout(deleteTimer);
+  deleteTimer = null;
+  $('delete').textContent = '下書きを消す';
+  const draft = current;
+  busy($('delete'), '消しています…', async () => {
+    await save();
+    await api('delete', { id: draft.id });
+    await leave(draft);
+  });
+};
+
+for (const side of ['before', 'after']) {
+  $(side).onclick = () => busy($(side), '取り直しています…', async () => {
+    const draft = current;
+    await save();
+    const { window: w } = await api('extend', { id: draft.id, side });
+    draft.window = w;
+    if (current === draft) { showRange(); await loadVideo(draft); }
+  });
+}
+
+$('skip').onclick = () => select(drafts[(drafts.indexOf(current) + 1) % drafts.length]).catch((error) => say(error.message, true));
+$('play').onclick = toggle;
+$('playTail').onclick = () => play(Math.max(current.start, current.end - 1));
+$('start').onchange = () => setRange(Number($('start').value), current.end);
+$('end').onchange = () => setRange(current.start, Number($('end').value));
+for (const key of ['name', 'ruby', 'tag']) {
+  $(key).oninput = () => { current[key] = $(key).value; changed(); };
+}
+$('makeRuby').onclick = () => busy($('makeRuby'), '作っています…', async () => {
+  const draft = current;
+  const { ruby } = await api('ruby', { name: draft.name });
+  draft.ruby = ruby;
+  if (current === draft) { $('ruby').value = ruby; changed(); }
+});
+
+// 端の近くを押すとその端を、それ以外は近い方の端を動かす。
+canvas.onpointerdown = (down) => {
+  if (!current) return;
+  const box = canvas.getBoundingClientRect();
+  const at = (e) => current.window.start + (e.clientX - box.left) / box.width * (current.window.end - current.window.start);
+  const isStart = Math.abs(at(down) - current.start) < Math.abs(at(down) - current.end);
+  const px = Math.abs(at(down) - (isStart ? current.start : current.end)) / (current.window.end - current.window.start) * box.width;
+  const move = (e) => (isStart ? setRange(Math.min(at(e), current.end - .2), current.end) : setRange(current.start, at(e)));
+  if (px > HANDLE_PX) move(down);
+  canvas.setPointerCapture(down.pointerId);
+  canvas.onpointermove = move;
+  canvas.onpointerup = canvas.onpointercancel = () => { canvas.onpointermove = canvas.onpointerup = canvas.onpointercancel = null; };
+};
+
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && current && !e.target.closest('input, button')) {
+    e.preventDefault();
+    toggle();
+  }
+});
+addEventListener('resize', draw);
+addEventListener('beforeunload', (e) => { if (saveTimer !== null) e.preventDefault(); });
+
+try {
+  ({ drafts, categories } = await api('drafts'));
+  await select(drafts[0]);
+} catch (error) {
+  say(error.message, true);
+}
+</script>
+</body>
+</html>
