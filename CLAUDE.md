@@ -13,6 +13,7 @@
 - `scripts/` … データの作成・変換。クリップの追加は `scripts/clip/`
 - `functions/` … Firebase Functions
 - `drafts/` … クリップの下書き（Git 管理外）
+- `cache/` … 候補探しで集めたチャットと字幕（Git 管理外）
 
 ## データの決まり
 
@@ -24,7 +25,7 @@
 ## クリップの追加
 
 - 公開データへの登録は、必ず人が確認画面（`npm run clip:review`）で聞いて採用する。
-- Claude が行うのは `npm run clip:draft` で下書きを作るところまで。採用の操作と `npm run clip:add` は行わない。
+- Claude が行うのは、`npm run clip:find`（候補探し）と `npm run clip:draft` で下書きを作るところまで。採用の操作と `npm run clip:add` は行わない。
 
 ## Git
 

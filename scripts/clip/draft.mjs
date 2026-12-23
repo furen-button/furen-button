@@ -2,10 +2,9 @@
 // クリップの下書きを作る。公開用のデータには書かない。使い方は scripts/clip/README.md。
 import fs from 'node:fs';
 import { parseArgs } from 'node:util';
-import { createDraft, draftDir, normalizeDraft, transcribeDrafts } from './drafts.mjs';
+import { draftDir, makeDrafts, normalizeDraft } from './drafts.mjs';
 import { loadCategories, readInputs } from './store.mjs';
 
-const JOBS = 3; // 同時に取る本数。増やすと YouTube に止められやすい
 const USAGE = `使い方:
   npm run clip:draft -- --url <URL> --start <時刻> [--end <時刻>] [--name <セリフ>] [--category <カテゴリ,...>]
   npm run clip:draft -- --file <一覧.yml>
@@ -46,23 +45,9 @@ async function main() {
   if (errors.length > 0) {
     throw new Error(`入力に誤りがあります。何も作っていません。\n  ${errors.join('\n  ')}`);
   }
-  const queue = [...drafts.values()];
-  const made = [];
-  await Promise.all(Array.from({ length: JOBS }, async () => {
-    for (let draft = queue.shift(); draft; draft = queue.shift()) {
-      try {
-        await createDraft(draft);
-        made.push(draft.id);
-        console.log(`🎞️ ${draft.id} ${draft.name}`);
-      } catch (error) {
-        console.error(`❌ ${draft.id}: ${error.message}`);
-        process.exitCode = 1;
-      }
-    }
-  }));
-  if (made.length > 0 && !values['no-transcribe']) {
-    console.log('🎤 文字起こしをしています');
-    await transcribeDrafts(made).catch((error) => console.warn(`⚠️ 文字起こしはできませんでした（下書きは使えます）: ${error.message}`));
+  const { made, failed } = await makeDrafts([...drafts.values()], { transcribe: !values['no-transcribe'] });
+  if (failed.length > 0) {
+    process.exitCode = 1;
   }
   console.log(`✅ 下書き ${made.length} 件を作りました。npm run clip:review で確かめてください`);
 }
