@@ -21,7 +21,7 @@ const FORMAT = [
 // 応答が止まったときに ffmpeg が待ち続けないようにする。
 const FFMPEG_INPUT = 'ffmpeg_i:-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -rw_timeout 20000000';
 
-async function run(command, args, options = {}) {
+export async function run(command, args, options = {}) {
   try {
     return await execFileAsync(command, args, { maxBuffer: 32 * 1024 * 1024, ...options });
   } catch (error) {
@@ -36,16 +36,17 @@ async function run(command, args, options = {}) {
   }
 }
 
-const ffmpeg = (args) => run('ffmpeg', ['-hide_banner', '-nostdin', '-y', ...args]);
+export const ffmpeg = (args) => run('ffmpeg', ['-hide_banner', '-nostdin', '-y', ...args]);
 
-async function streamDurations(file) {
+export async function streamDurations(file) {
   const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,duration', '-of', 'json', file]);
   const of = (type) => Number(JSON.parse(stdout).streams.find((s) => s.codec_type === type)?.duration ?? 0);
   return { video: of('video'), audio: of('audio') };
 }
 
-/** 動画の [start, end] 秒だけを outDir に取る。途中で切れたファイルは捨てて 1 回だけ取り直す。 */
-export async function downloadSection({ videoId, start, end, outDir }) {
+/** 動画の [start, end] 秒だけを outDir に取る。途中で切れたファイルは捨てて 1 回だけ取り直す。
+ * minDuration はこれだけあれば足りる長さ（範囲が動画の終わりを越えるとき用）。 */
+export async function downloadSection({ videoId, start, end, outDir, minDuration = end - start }) {
   const file = path.join(outDir, 'source.mp4');
   let failure;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
@@ -59,10 +60,10 @@ export async function downloadSection({ videoId, start, end, outDir }) {
         '-o', file, '--', `https://www.youtube.com/watch?v=${videoId}`,
       ], { timeout: DOWNLOAD_TIMEOUT_MS, killSignal: 'SIGINT' });
       const { video, audio } = await streamDurations(file);
-      if (Math.min(video, audio) >= end - start - 0.25) {
+      if (Math.min(video, audio) >= minDuration - 0.25) {
         return file;
       }
-      failure = new Error(`取得した動画が短すぎます（期待 ${end - start} 秒、映像 ${video} 秒、音声 ${audio} 秒）`);
+      failure = new Error(`取得した動画が短すぎます（期待 ${minDuration} 秒、映像 ${video} 秒、音声 ${audio} 秒）`);
     } catch (error) {
       failure = error;
     }
@@ -101,14 +102,14 @@ export function gainFromSummary(stderr) {
   return Math.round(gain * 100) / 100;
 }
 
-/** <base>.mp3（元の音量）、<base>-normalized.mp3、<base>-scaled.mp4 を outDir に作る。 */
-export async function encodeClip({ source, duration, outDir, base }) {
-  const { stderr } = await ffmpeg(['-nostats', '-i', source, '-t', String(duration), '-map', '0:a:0', '-af', 'ebur128=peak=true:framelog=verbose', '-f', 'null', '-']);
+/** <base>.mp3（元の音量）、<base>-normalized.mp3、<base>-scaled.mp4 を outDir に作る。offset は source の何秒目から使うか。 */
+export async function encodeClip({ source, offset = 0, duration, outDir, base }) {
+  const input = ['-ss', String(offset), '-i', source, '-t', String(duration)];
+  const { stderr } = await ffmpeg(['-nostats', ...input, '-map', '0:a:0', '-af', 'ebur128=peak=true:framelog=verbose', '-f', 'null', '-']);
   const gain = gainFromSummary(stderr);
   const volume = `volume=${gain ?? 0}dB`;
   const files = [`${base}.mp3`, `${base}-normalized.mp3`, `${base}-scaled.mp4`];
   const [mp3, normalized, movie] = files.map((f) => path.join(outDir, f));
-  const input = ['-i', source, '-t', String(duration)];
   const mp3Options = ['-map', '0:a:0', '-ar', '44100', '-ac', '2', '-b:a', '128k'];
   await ffmpeg([...input, ...mp3Options, mp3]);
   await ffmpeg([...input, ...mp3Options, '-af', volume, normalized]);

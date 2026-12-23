@@ -5,11 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { FAILSAFE_SCHEMA, load } from 'js-yaml';
-import { buildDataset, loadSounds, loadSources, root } from '../create_button_element/build-dataset.mjs';
-import { appendText, clipBaseName, clipYaml, normalizeClip, resolveTag, setSourceTag, sourceYaml } from './clip.mjs';
-import { downloadSection, encodeClip, fetchVideoInfo } from './media.mjs';
-import { toRuby } from './ruby.mjs';
+import { buildDataset } from '../create_button_element/build-dataset.mjs';
+import { downloadSection, encodeClip } from './media.mjs';
+import { planClips, readInputs, registerClip } from './store.mjs';
 
 const JOBS = 3; // 同時に取る本数。増やすと YouTube に止められやすい
 const USAGE = `使い方:
@@ -23,84 +21,10 @@ const USAGE = `使い方:
   --new-category  新しいカテゴリを認める
   --dry-run       検査だけして、何も書かない`;
 
-const sourcesFile = path.join(root, 'dataset/sources.yml');
-const soundsDir = path.join(root, 'public/sounds');
-
-function readInputs(values) {
-  if (!values.file) {
-    return [values];
-  }
-  const list = load(fs.readFileSync(values.file, 'utf8'), { schema: FAILSAFE_SCHEMA });
-  if (!Array.isArray(list) || list.length === 0) {
-    throw new Error(`${values.file} にクリップの一覧がありません`);
-  }
-  return list;
-}
-
-/** 全件を検査して、作るものを決める。1 件でも誤りがあれば、まとめて示して止める。 */
-async function plan(inputs, { allowNewCategory }) {
-  const sources = loadSources();
-  const categories = new Set(Object.keys(JSON.parse(fs.readFileSync(path.join(root, 'public/dataset/categories.json'), 'utf8'))));
-  const used = new Set(loadSounds().map((s) => s.fileName));
-  const clips = [];
-  const errors = [];
-  for (const [i, input] of inputs.entries()) {
-    try {
-      const clip = normalizeClip(input ?? {}, { categories, allowNewCategory });
-      const { tag, source } = resolveTag(clip, sources);
-      const base = clipBaseName(clip);
-      const fileName = `${tag}/${base}.mp3`;
-      if (used.has(fileName)) {
-        throw new Error(`同じ動画・同じ開始時刻のクリップがあります: ${fileName}`);
-      }
-      const ruby = clip.ruby || await toRuby(clip.name);
-      if (!ruby) {
-        throw new Error('読みを作れません。ruby を書いてください');
-      }
-      used.add(fileName);
-      if (source) {
-        source.tag = tag; // 同じ動画の次のクリップでも同じ tag にする
-      } else {
-        sources.push({ tag, url: `https://www.youtube.com/watch?v=${clip.videoId}` });
-      }
-      clips.push({ ...clip, tag, base, fileName, ruby });
-    } catch (error) {
-      errors.push(`${i + 1} 件目${input?.name ? `「${input.name}」` : ''}: ${error.message}`);
-    }
-  }
-  if (errors.length > 0) {
-    throw new Error(`入力に誤りがあります。何も書いていません。\n  ${errors.join('\n  ')}`);
-  }
-  return clips;
-}
-
-/** 動画に tag を付ける。sources.yml に無い動画は、題名と日付を取って足す。 */
-async function ensureSource({ videoId, tag }) {
-  const source = loadSources().find((s) => s.url === `https://www.youtube.com/watch?v=${videoId}`);
-  if (source?.tag) {
-    return;
-  }
-  if (source) {
-    fs.writeFileSync(sourcesFile, setSourceTag(fs.readFileSync(sourcesFile, 'utf8'), videoId, tag));
-  } else {
-    appendText(sourcesFile, sourceYaml({ videoId, tag, ...await fetchVideoInfo(videoId) }));
-  }
-}
-
 async function prepare(clip, workDir) {
   const outDir = path.join(workDir, clip.base);
   const source = await downloadSection({ ...clip, outDir });
   return { outDir, ...await encodeClip({ source, duration: clip.duration, outDir, base: clip.base }) };
-}
-
-async function register(clip, { outDir, files }) {
-  await ensureSource(clip);
-  const dest = path.join(soundsDir, clip.tag);
-  fs.mkdirSync(dest, { recursive: true });
-  for (const file of files) {
-    fs.copyFileSync(path.join(outDir, file), path.join(dest, file));
-  }
-  appendText(path.join(root, 'dataset/sounds', `${clip.tag}.yml`), clipYaml(clip));
 }
 
 async function main() {
@@ -116,7 +40,7 @@ async function main() {
     process.exitCode = values.help ? 0 : 1;
     return;
   }
-  const clips = await plan(readInputs(values), { allowNewCategory: values['new-category'] });
+  const clips = await planClips(readInputs(values), { allowNewCategory: values['new-category'] });
   for (const c of clips) {
     console.log(`📝 ${c.name}（${c.ruby}） ${c.duration} 秒 [${c.category.join(', ')}] → ${c.fileName}`);
   }
@@ -141,7 +65,7 @@ async function main() {
         if (results[i].error) {
           throw results[i].error;
         }
-        await register(clip, results[i]);
+        await registerClip(clip, results[i]);
         if (results[i].gain === null) {
           console.warn(`⚠️ 音量を測れないので、そのままにしました: ${clip.name}`);
         }

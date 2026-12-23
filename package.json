@@ -8,8 +8,10 @@
     "build": "tsc && vite build && cp dist/index.html dist/404.html",
     "lint": "eslint .",
     "fixlint": "eslint . --fix",
-    "test": "node --test scripts/clip/clip.test.mjs",
+    "test": "node --test scripts/clip/*.test.mjs",
     "clip:add": "node scripts/clip/add.mjs",
+    "clip:draft": "node scripts/clip/draft.mjs",
+    "clip:review": "node scripts/clip/review.mjs",
     "build:dataset": "node scripts/create_button_element/build-dataset.mjs",
     "build:rss": "node scripts/make_rss/main.mjs"
   },

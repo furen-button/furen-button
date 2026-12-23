@@ -53,7 +53,8 @@ furen-button/
 ### 1. データ作成フロー
 
 ```
-1. npm run clip:add に URL・時刻・セリフ・カテゴリを渡す
+1. npm run clip:draft で下書きを作り、npm run clip:review の画面で直して採用する
+   (範囲もセリフも決まっていれば npm run clip:add で直接足す)
    ↓ (以下 5 まで自動)
 2. 動画の必要な区間だけを取得
    ↓
@@ -106,6 +107,8 @@ Firebase Functions でカウント集計
 
 #### Node.js Scripts
 - `clip/add.mjs`: クリップの追加（取得・変換・データ登録）
+- `clip/draft.mjs`: クリップの下書き作成（取得・文字起こし）
+- `clip/review.mjs`: 下書きの確認画面
 - `create_button_element/build-dataset.mjs`: YAML → JSON変換（音声データ・カテゴリ）
 - `make_rss/main.mjs`: RSS配信データ生成
 
@@ -185,7 +188,7 @@ firebase deploy      # Functions + Hosting デプロイ
 
 ## 開発ワークフロー
 
-1. **クリップ追加**: `npm run clip:add`（使い方は `scripts/clip/README.md`）
+1. **クリップ追加**: `npm run clip:draft` と `npm run clip:review`（使い方は `scripts/clip/README.md`）
 2. **動作確認**: `npm run dev` でローカル確認
 3. **デプロイ**: main に push すると GitHub Actions が GitHub Pages に公開
 

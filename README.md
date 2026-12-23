@@ -12,7 +12,8 @@ npm run dev
 # クリップの追加
 
 ```bash
-npm run clip:add -- --url <YouTube の URL> --start 0:01:23.466 --end 0:01:27.816 --name "見てるよ〜" --category miteruyo
+npm run clip:draft -- --url <YouTube の URL> --start 0:01:24
+npm run clip:review
 ```
 
-まとめて追加する方法は [scripts/clip/README.md](scripts/clip/README.md) を参照。
+下書きを作り、確認画面で範囲とセリフを直して採用する。まとめて作る方法や、画面を使わずに足す方法は [scripts/clip/README.md](scripts/clip/README.md) を参照。
