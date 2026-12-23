@@ -3,6 +3,7 @@
 //   source.mp4 … 範囲の前後を広めに取った動画（window の区間）
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { buildDataset, loadSounds, loadSources, root } from '../create_button_element/build-dataset.mjs';
 import { MAX_SEC, clipBaseName, parseTime, parseVideo } from './clip.mjs';
 import { downloadSection, encodeClip, ffmpeg, run, streamDurations } from './media.mjs';
@@ -172,7 +173,7 @@ export function listDrafts(base = root) {
     });
 }
 
-/** 画面で直した項目を保存する。 */
+/** 直した項目を保存する。 */
 export function saveDraft(id, changes, base = root) {
   const draft = readDraft(id, base);
   const start = round(Number(changes.start));
@@ -184,8 +185,40 @@ export function saveDraft(id, changes, base = root) {
   const text = (value) => String(value ?? '').replace(/[\r\n]+/g, ' ').trim();
   return writeDraft({
     ...draft, start, end, name: text(changes.name), ruby: text(changes.ruby), tag: text(changes.tag),
-    category: known.filter((c) => changes.category?.includes(c)),
+    category: known.filter((c) => changes.category?.includes(c)), note: changes.note === undefined ? draft.note : text(changes.note),
   }, base);
+}
+
+const RATE = 8000;
+const FRAME = RATE / 100;
+
+/** 範囲の両端の静かな所を除く。Whisper の時刻は、前の無音を含んで早く始まることがある。確認画面と同じ基準。 */
+export function trimQuiet({ id, window }, start, end, base = root) {
+  const pcm = execFileSync('ffmpeg', ['-v', 'error', '-i', path.join(draftDir(id, base), 'source.mp4'), '-ss', String(start - window.start), '-t', String(end - start),
+    '-vn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'], { maxBuffer: 64 * 1024 * 1024 });
+  const peaks = [];
+  for (let i = 0; i + 1 < pcm.length; i += 2) {
+    const frame = Math.floor(i / 2 / FRAME);
+    peaks[frame] = Math.max(peaks[frame] ?? 0, Math.abs(pcm.readInt16LE(i)));
+  }
+  const limit = Math.max(0, ...peaks) * 0.2;
+  if (limit === 0) {
+    return [start, end];
+  }
+  return [round(start + peaks.findIndex((v) => v >= limit) / 100), round(start + (peaks.findLastIndex((v) => v >= limit) + 1) / 100)];
+}
+
+/** 文字起こしの first〜last 行目（1 から）に、範囲とセリフを合わせる。 */
+export function rangeFromLines(draft, first, last, base = root) {
+  const lines = draft.transcript.slice(first - 1, last);
+  if (!(first >= 1 && first <= last && last <= draft.transcript.length)) {
+    throw new Error(`文字起こしは 1〜${draft.transcript.length} 行目です`);
+  }
+  const [start, end] = trimQuiet(draft, Math.max(draft.window.start, lines[0].start), Math.min(draft.window.end, lines.at(-1).end), base);
+  // 少し余裕を持たせるが、隣の発言には掛けない。
+  const from = Math.min(start, Math.max(start - 0.05, draft.window.start, draft.transcript[first - 2]?.end ?? 0));
+  const to = Math.max(end, Math.min(end + 0.15, draft.window.end, draft.transcript[last]?.start ?? Infinity));
+  return { start: from, end: to, name: lines.map((s) => s.text).join(' ') };
 }
 
 export const deleteDraft = (id, base = root) => fs.rmSync(draftDir(id, base), { recursive: true });

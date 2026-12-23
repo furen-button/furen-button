@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { listDrafts, normalizeDraft, toTranscript } from './drafts.mjs';
+import { listDrafts, normalizeDraft, rangeFromLines, readDraft, saveDraft, toTranscript } from './drafts.mjs';
 import { createReviewServer } from './review.mjs';
 
 const ID = 'QGjjGRoMqvE';
@@ -37,6 +37,21 @@ test('下書きは開始時刻だけでも作れる', () => {
 test('文字起こしの時刻を動画の秒にする', () => {
   const segments = [{ start: 0, end: 4, text: ' ちら ', words: [{ start: 1.2, end: 1.5 }, { start: 1.5, end: 2 }] }, { start: 4, end: 5, text: ' ' }];
   assert.deepEqual(toTranscript({ segments }, 90), [{ start: 91.2, end: 92, text: 'ちら' }]);
+});
+
+test('文字起こしの行に範囲を合わせ、両端の静かな所を除く', (t) => {
+  const base = makeRepo(t);
+  // 5〜7 秒だけ音が鳴る。window は 90 秒から始まる。
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', "sine=d=20,volume='if(between(t,5,7),1,0)':eval=frame", path.join(base, 'drafts', DRAFT, 'source.mp4')]);
+  const draft = { ...readDraft(DRAFT, base), transcript: [{ start: 91, end: 92, text: 'あ' }, { start: 93, end: 96, text: 'い' }, { start: 96, end: 98, text: 'う' }] };
+  const range = rangeFromLines(draft, 2, 3, base);
+  assert.equal(range.name, 'い う');
+  assert.ok(Math.abs(range.start - 94.95) < 0.05 && Math.abs(range.end - 97.15) < 0.05, JSON.stringify(range));
+  assert.equal(rangeFromLines({ ...draft, transcript: [...draft.transcript, { start: 97.05, end: 98, text: 'え' }] }, 2, 3, base).end, 97.05);
+  assert.throws(() => rangeFromLines(draft, 3, 4, base), /1〜3/);
+  assert.throws(() => rangeFromLines(draft, NaN, NaN, base), /1〜3/);
+  assert.equal(saveDraft(DRAFT, { ...draft, ...range, note: '理由' }, base).note, '理由');
+  assert.equal(saveDraft(DRAFT, { ...draft, ...range, note: undefined }, base).note, '理由');
 });
 
 test('画面から保存して採用する', async (t) => {
