@@ -14,14 +14,9 @@ exports.updateCount = onValueWritten(
       const targetId = event.params.targetId;
       const MAX_UP_VALUE = 10000;
       const countUp = async (upValue) => {
-        const nowData = await getDatabase().ref(`counts/${targetId}/count`).get();
-        if (!nowData.exists()) {
-          await getDatabase().ref(`counts/${targetId}/count`).set(upValue);
-        } else {
-          const nowValue = nowData.val();
-          const newCount = nowValue + upValue;
-          await getDatabase().ref(`counts/${targetId}/count`).set(newCount);
-        }
+        // 同時に再生されても数え漏れないように、読み書きをまとめて行う
+        await getDatabase().ref(`counts/${targetId}/count`)
+            .transaction((nowValue) => (nowValue ?? 0) + upValue);
       };
       const afterValue = event.data.after.val();
       if (MAX_UP_VALUE < afterValue) {

@@ -1,7 +1,7 @@
 import {SoundData} from './SoundData.tsx';
 import React, {useContext} from 'react';
 import SoundButton from './SoundButton.tsx';
-import VideoSourceLabel, {getVideoDate} from './VideoSourceLabel.tsx';
+import VideoSourceLabel from './VideoSourceLabel.tsx';
 import {ClapContext} from './ClapContext.tsx';
 import {soundFileNameToTargetId} from '../lib/FirebaseFunctions.ts';
 
@@ -51,9 +51,7 @@ function SoundList(props: {
       sectionList[section].push(soundData);
     }
     sectionKeys = Object.keys(sectionList).sort((a, b) => {
-      const aDateNumber = getVideoDate(a);
-      const bDateNumber = getVideoDate(b);
-      return bDateNumber - aDateNumber;
+      return sectionList[b][0].sourceDate.localeCompare(sectionList[a][0].sourceDate);
     });
   } else if (props.sectionPattern === 'count') {
     const soundDataList = props.filteredSoundDataList.slice();
@@ -77,7 +75,7 @@ function SoundList(props: {
   const soundElements = sectionKeys.map((key) => {
     let label = <>{key}</>;
     if (props.sectionPattern === 'source') {
-      label = <VideoSourceLabel videoTitle={key}></VideoSourceLabel>;
+      label = <VideoSourceLabel soundData={sectionList[key][0]}></VideoSourceLabel>;
     }
 
     return (

@@ -7,6 +7,7 @@ export interface SoundData {
   fileName: string;
   normalizedFileName: string;
   movieFileName: string;
+  sourceDate: string;
   sourceName: string;
   sourceUrl: string;
   category: string;
