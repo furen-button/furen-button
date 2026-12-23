@@ -1,7 +1,8 @@
 const {onValueWritten} = require("firebase-functions/v2/database");
-const admin = require("firebase-admin");
+const {initializeApp} = require("firebase-admin/app");
+const {getDatabase} = require("firebase-admin/database");
 // const logger = require("firebase-functions/logger");
-admin.initializeApp();
+initializeApp();
 
 exports.updateCount = onValueWritten(
     {
@@ -13,13 +14,13 @@ exports.updateCount = onValueWritten(
       const targetId = event.params.targetId;
       const MAX_UP_VALUE = 10000;
       const countUp = async (upValue) => {
-        const nowData = await admin.database().ref(`counts/${targetId}/count`).get();
+        const nowData = await getDatabase().ref(`counts/${targetId}/count`).get();
         if (!nowData.exists()) {
-          await admin.database().ref(`counts/${targetId}/count`).set(upValue);
+          await getDatabase().ref(`counts/${targetId}/count`).set(upValue);
         } else {
           const nowValue = nowData.val();
           const newCount = nowValue + upValue;
-          await admin.database().ref(`counts/${targetId}/count`).set(newCount);
+          await getDatabase().ref(`counts/${targetId}/count`).set(newCount);
         }
       };
       const afterValue = event.data.after.val();
