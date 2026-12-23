@@ -38,12 +38,12 @@ function executeConvert(data) {
     const movieFilePath = path.join(publicDirectory, `${source}.mp4`);
     const outputMp4FilePath = path.join(publicDirectory, fileName.replace('.mp3', '.mp4'));
     const outputWavFilePath = path.join(publicDirectory, fileName.replace('.mp3', '.wav'));
-    // ディレクトリがなければ作成
-    fs.mkdirSync(outputDirectory, { recursive: true });
-
-    if (fs.existsSync(outputWavFilePath)) {
+    // wav は Git 管理外なので、コミットする mp3 があれば作成済みとみなす
+    if (fs.existsSync(path.join(publicDirectory, fileName)) || fs.existsSync(outputWavFilePath)) {
         return;
     }
+    // ディレクトリがなければ作成
+    fs.mkdirSync(outputDirectory, { recursive: true });
     // 元動画を一定解像度でダウンロードする
     if (!fs.existsSync(movieFilePath)) {
         const downloadCommand = `yt-dlp -S "res:480" -f mp4 -o ${movieFilePath} -- ${videoId}`;

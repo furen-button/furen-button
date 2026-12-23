@@ -1,22 +1,24 @@
 # ローカル用のスクリプト実行手順書
 
+# クリップの追加は npm run clip:add で行う (scripts/clip/README.md)。
+
 all:
-	# 手順1: public/sounds 以下に wav ファイルを置く。
-	# 手順2: dataset/sounds 以下のファイルを編集する。
-	# 手順3: dataset/sources.yml の該当動画のタグを編集する。
+	# 説明: 入力データを元に public/dataset の sounds.json と categories.json を更新するスクリプト
+	npm run build:dataset
+	# 説明: dataset/rss.yml から public/feed.rss と public/feed.json を作成するスクリプト
+	npm run build:rss
+	npm run fixlint
+
+.PHONY: all
+
+# 動画一覧の更新は GitHub Actions が毎日行う。手元で行うときだけ使う (Ruby が必要)。
+update_sources:
 	# 説明: チャンネルの動画情報から dataset/sources.yml を作成するスクリプト
 	ruby scripts/search_list_to_yaml/update_sources_yaml.rb
 	# 説明: チャンネルの動画情報から動画一覧ページのデータを作成するスクリプト
 	ruby scripts/search_list_to_yaml/update_videolist_json.rb
-	# 説明: 入力データを元に public/dataset/sounds.json を更新するスクリプト
-	ruby scripts/create_button_element/dataset_to_buttons.rb
-	# 説明: 入力データを元に public/dataset/categories.json を更新するスクリプト
-	ruby scripts/create_button_element/dataset_to_categories.rb
-	# 説明: dataset/rss.yml から src/feed.rss を作成するスクリプト
-	ruby scripts/make_rss/main.rb
-	npm run fixlint
 
-.PHONY: all
+.PHONY: update_sources
 
 add:
 	git add dataset
