@@ -9,7 +9,7 @@
 ### 技術スタック
 
 #### フロントエンド
-- **React 18**: メインのUIフレームワーク
+- **React 19**: メインのUIフレームワーク
 - **TypeScript**: 型安全性の確保
 - **Vite**: 高速なビルドツール
 - **Material-UI (MUI)**: UIコンポーネントライブラリ
@@ -17,7 +17,7 @@
 - **React Router**: ルーティング管理
 
 #### バックエンド・インフラ
-- **Firebase Hosting**: 静的サイトホスティング
+- **GitHub Pages**: 静的サイトホスティング
 - **Firebase Realtime Database**: リアルタイムデータベース
 - **Firebase Functions**: サーバーサイド処理
 
@@ -32,8 +32,7 @@ furen-button/
 ├── src/                          # メインアプリケーション
 │   ├── components/               # Reactコンポーネント
 │   ├── lib/                      # ユーティリティ関数
-│   ├── types/                    # TypeScript型定義
-│   └── dataset/                  # クライアント用データ
+│   └── types/                    # TypeScript型定義
 ├── dataset/                      # 元データ（YAML形式）
 │   ├── sounds/                   # 音声データ定義
 │   ├── videolists/               # 動画リストデータ
