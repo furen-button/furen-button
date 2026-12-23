@@ -11,6 +11,7 @@ import { loadCategories, planClips, registerClip } from './store.mjs';
 const PAD_SEC = 10; // 範囲の前後に余分に取る秒数
 const DEFAULT_SEC = 3; // 終了時刻が無いときの仮の長さ
 export const EXTEND_SEC = 10;
+const JOBS = 3; // 同時に取る本数。増やすと YouTube に止められやすい
 
 const round = (sec) => Math.round(sec * 1000) / 1000;
 const draftsDir = (base) => path.join(base, 'drafts');
@@ -119,6 +120,30 @@ export async function transcribeDrafts(ids, base = root) {
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
+}
+
+/** 下書きをまとめて作り、文字起こしをする。取れなかったものは飛ばす。 */
+export async function makeDrafts(drafts, { transcribe = true, base = root } = {}) {
+  const queue = [...drafts];
+  const made = [];
+  const failed = [];
+  await Promise.all(Array.from({ length: JOBS }, async () => {
+    for (let draft = queue.shift(); draft; draft = queue.shift()) {
+      try {
+        await createDraft(draft, base);
+        made.push(draft.id);
+        console.log(`🎞️ ${draft.id} ${draft.name}`);
+      } catch (error) {
+        failed.push(draft.id);
+        console.error(`❌ ${draft.id}: ${error.message}`);
+      }
+    }
+  }));
+  if (made.length > 0 && transcribe) {
+    console.log('🎤 文字起こしをしています');
+    await transcribeDrafts(made, base).catch((error) => console.warn(`⚠️ 文字起こしはできませんでした（下書きは使えます）: ${error.message}`));
+  }
+  return { made, failed };
 }
 
 /** 同じ動画で時間が重なる、公開済みのクリップの名前。 */
