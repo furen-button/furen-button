@@ -53,15 +53,15 @@ furen-button/
 ### 1. データ作成フロー
 
 ```
-1. 動画からボイス切り抜き作成
+1. npm run clip:add に URL・時刻・セリフ・カテゴリを渡す
+   ↓ (以下 5 まで自動)
+2. 動画の必要な区間だけを取得
    ↓
-2. public/sounds/ に音声ファイル配置
+3. public/sounds/ に音声・動画ファイル配置
    ↓
-3. dataset/sounds/*.yml に音声データ定義追加
+4. dataset/sounds/*.yml に音声データ定義追加
    ↓
-4. scripts/create_button_element/ でJSONに変換
-   ↓
-5. public/dataset/*.json として出力
+5. scripts/create_button_element/ でJSONに変換し public/dataset/*.json として出力
    ↓
 6. フロントエンドで読み込み
 ```
@@ -102,10 +102,12 @@ Firebase Functions でカウント集計
 ### データ変換スクリプト
 
 #### Ruby Scripts
-- `dataset_to_buttons.rb`: YAML → JSON変換（音声データ）
-- `dataset_to_categories.rb`: カテゴリデータ生成
 - `update_sources_yaml.rb`: 動画ソース情報更新
-- `main.rb`: RSS配信データ生成
+
+#### Node.js Scripts
+- `clip/add.mjs`: クリップの追加（取得・変換・データ登録）
+- `create_button_element/build-dataset.mjs`: YAML → JSON変換（音声データ・カテゴリ）
+- `make_rss/main.mjs`: RSS配信データ生成
 
 ## データ構造
 
@@ -151,12 +153,11 @@ make all             # 全データ変換処理実行
 ```
 
 このコマンドで以下が順次実行されます：
-1. 動画ソース情報更新
-2. 動画リスト生成
-3. 音声データJSON変換
-4. カテゴリデータ生成
-5. RSS配信データ作成
-6. コード整形
+1. 音声データ・カテゴリのJSON変換
+2. RSS配信データ作成
+3. コード整形
+
+動画ソース情報と動画リストは GitHub Actions が毎日更新します（手元で行うときは `make update_sources`）。
 
 ### Firebase デプロイ
 
@@ -184,10 +185,8 @@ firebase deploy      # Functions + Hosting デプロイ
 
 ## 開発ワークフロー
 
-1. **音声追加**: `public/sounds/` に音声ファイル配置
-2. **データ定義**: `dataset/sounds/*.yml` でメタデータ定義
-3. **変換実行**: `make all` でJSON変換
-4. **動作確認**: `npm run dev` でローカル確認
-5. **デプロイ**: `npm run build && firebase deploy`
+1. **クリップ追加**: `npm run clip:add`（使い方は `scripts/clip/README.md`）
+2. **動作確認**: `npm run dev` でローカル確認
+3. **デプロイ**: main に push すると GitHub Actions が GitHub Pages に公開
 
 このアーキテクチャにより、効率的な音声コンテンツ管理と快適なユーザー体験を実現しています。
