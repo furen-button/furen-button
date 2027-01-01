@@ -4,24 +4,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { loadSounds, root } from '../create_button_element/build-dataset.mjs';
+import { CACHE, CAPTIONS_PER_RUN, captionFile, collectCaptions, printStatus } from './captions.mjs';
 import { findCandidates, matchTranscript, parseCaptions, pickTop } from './candidates.mjs';
 import { parseTime, parseVideo } from './clip.mjs';
 import { draftDir, listDrafts, makeDrafts, normalizeDraft, readDraft, saveDraft } from './drafts.mjs';
 import { NOT_TALK, REACTION, RULES } from './find-rules.mjs';
-import { run } from './media.mjs';
 import { loadCategories } from './store.mjs';
 
 const CHANNEL = 'UCuep1JCrMvSxOGgGhBfJuYw';
 // 梢桃音さんの分と混ざらないよう、保存先はこのリポジトリの中に分ける。
 const ARCHIVER = process.env.YT_COMMENT_ARCHIVER || path.join(root, '../yt-comment-archiver');
-const CACHE = path.join(root, 'cache/clip-find');
 const ARCHIVE = path.join(CACHE, 'archive');
-const CAPTIONS = path.join(CACHE, 'captions');
 const STATE = path.join(CACHE, 'state.json');
-const CAPTIONS_PER_RUN = 10; // 続けて 20 本取ると YouTube に止められた
 const USAGE = `使い方:
   npm run clip:find -- --fetch 10                      チャットを新しい配信から 10 本、字幕を ${CAPTIONS_PER_RUN} 本まで集める
   npm run clip:find -- [--category lucky] [--limit 20] 候補を見る
@@ -34,15 +30,13 @@ const USAGE = `使い方:
 
   一度選んだ場面と外した場面は、次から候補に出ない。`;
 
-const loadState = () => (fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, 'utf8')) : { used: [], noCaptions: {} });
+const loadState = () => (fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, 'utf8')) : { used: [] });
 
 function saveState(state) {
   fs.mkdirSync(CACHE, { recursive: true });
   fs.writeFileSync(`${STATE}.tmp`, JSON.stringify(state, null, 1));
   fs.renameSync(`${STATE}.tmp`, STATE);
 }
-
-const captionFile = (videoId) => path.join(CAPTIONS, `${videoId}.json3`);
 
 function queryArchive() {
   if (!fs.existsSync(path.join(ARCHIVE, 'live_chat'))) {
@@ -81,20 +75,7 @@ function search(state) {
   return { ...archive, captions, candidates: findCandidates({ ...archive, rules: RULES, notTalk: NOT_TALK, captions, clips: knownClips(state) }) };
 }
 
-async function fetchCaption(videoId) {
-  fs.mkdirSync(CAPTIONS, { recursive: true });
-  const base = path.join(CAPTIONS, `.tmp-${videoId}`);
-  await run('yt-dlp', ['--skip-download', '--write-auto-subs', '--sub-langs', 'ja-orig', '--sub-format', 'json3', '--quiet', '--no-warnings',
-    '-o', base, '--', `https://www.youtube.com/watch?v=${videoId}`], { timeout: 120_000 });
-  const file = `${base}.ja-orig.json3`;
-  if (!fs.existsSync(file)) {
-    return false;
-  }
-  fs.renameSync(file, captionFile(videoId));
-  return true;
-}
-
-async function fetchAll(count, state) {
+async function fetchAll(count) {
   if (!Number.isInteger(count) || count < 0) {
     throw new Error('--fetch は 0 以上の整数にしてください');
   }
@@ -108,28 +89,11 @@ async function fetchAll(count, state) {
       process.exitCode = 1;
     }
   }
-  const targets = queryArchive().videos.filter((v) => !fs.existsSync(captionFile(v.videoId)) && (state.noCaptions[v.videoId] ?? 0) < 3);
-  let failures = 0;
-  for (const { videoId, title } of targets.slice(0, CAPTIONS_PER_RUN)) {
-    try {
-      const found = await fetchCaption(videoId);
-      console.log(`${found ? '📝' : '－ 字幕なし'} ${title}`);
-      if (!found) {
-        state.noCaptions[videoId] = (state.noCaptions[videoId] ?? 0) + 1;
-      }
-      failures = 0;
-    } catch (error) {
-      console.warn(`⚠️ ${title}: ${error.message}`);
-      process.exitCode = 1;
-      if (++failures >= 2) {
-        console.warn('続けて失敗したので、字幕はここまでにします。時間を置いて --fetch 0 で続きを取れます');
-        break;
-      }
-    }
-    await sleep(2000);
+  const { videos } = queryArchive();
+  if (!await collectCaptions({ videos })) {
+    process.exitCode = 1;
   }
-  saveState(state);
-  console.log(`残りの字幕 ${targets.filter((v) => !fs.existsSync(captionFile(v.videoId))).length} 本`);
+  printStatus({ videos });
 }
 
 function print(candidates) {
@@ -182,7 +146,7 @@ async function main() {
   }
   const state = loadState();
   if (values.fetch !== undefined) {
-    await fetchAll(Number(values.fetch), state);
+    await fetchAll(Number(values.fetch));
     return;
   }
   const names = [...RULES.map((r) => r.category), 'highlight'];
