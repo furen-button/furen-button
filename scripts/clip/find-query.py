@@ -1,6 +1,6 @@
 """集めたチャット（Parquet）から、語に合うものと 5 秒ごとの反応の人数を JSON で出す。
 
-標準入力: {"data": <保存先>, "pattern": <探す語>, "reaction": <反応の語>}
+標準入力: {"data": <保存先>, "pattern": <探す語>, "reaction": <反応の語>, "laugh": <笑い反応の語>}
 """
 import json
 import sys
@@ -19,6 +19,18 @@ def rows(sql, params):
 
 
 chat = f"{data}/live_chat/*/*.parquet"
+
+
+def users_by_5sec(pattern):
+    return rows(
+        """SELECT video_id AS "videoId", (offset_ms // 5000) * 5 AS t, count(DISTINCT author_channel_id) AS users
+           FROM read_parquet(?)
+           WHERE offset_ms > 0 AND regexp_matches(message, ?)
+           GROUP BY 1, 2 ORDER BY 1, 2""",
+        [chat, pattern],
+    )
+
+
 out = {
     "videos": rows(
         """SELECT video_id AS "videoId", title, duration_sec AS duration, strftime(published_at, '%Y-%m-%d') AS date
@@ -33,12 +45,7 @@ out = {
            ORDER BY 1, 2""",
         [chat, req["pattern"]],
     ),
-    "reactions": rows(
-        """SELECT video_id AS "videoId", (offset_ms // 5000) * 5 AS t, count(DISTINCT author_channel_id) AS users
-           FROM read_parquet(?)
-           WHERE offset_ms > 0 AND regexp_matches(message, ?)
-           GROUP BY 1, 2 ORDER BY 1, 2""",
-        [chat, req["reaction"]],
-    ),
+    "reactions": users_by_5sec(req["reaction"]),
+    "laughs": users_by_5sec(req["laugh"]),
 }
 json.dump(out, sys.stdout, ensure_ascii=False)
