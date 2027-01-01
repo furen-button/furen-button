@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { laughShare, laughSpans, nearestLaugh } from './laugh-range.mjs';
+import { laughLevel, laughShare, laughSpans, nearestLaugh } from './laugh-range.mjs';
 
 // 0.1 秒おきの値。[値, 個数] で書く。
 const series = (...runs) => runs.flatMap(([value, count]) => Array(count).fill(value));
@@ -26,4 +26,9 @@ test('話し声が重なるほど、笑い声の割合が小さい', () => {
   assert.ok(Math.abs(laughShare({ laugh, speech: series([0.9, 10], [0.1, 10], [0.9, 10]) }, span) - 0.8) < 0.001);
   assert.ok(Math.abs(laughShare({ laugh, speech: series([0, 10], [0.6, 10], [0, 10]) }, span) - 0.4) < 0.001);
   assert.equal(laughShare({ laugh: [0, 0], speech: [0, 0] }, { start: 0, end: 0.1 }), 0);
+});
+
+test('範囲の中だけの音量を出す', () => {
+  assert.ok(Math.abs(laughLevel({ power: series([1, 10], [0.001, 10], [1, 10]) }, { start: 1, end: 1.9 }) + 30) < 0.001);
+  assert.equal(laughLevel({ power: [0, 0] }, { start: 0, end: 0.1 }), -Infinity);
 });

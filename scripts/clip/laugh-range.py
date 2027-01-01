@@ -1,4 +1,4 @@
-"""音声ごとに、0.1 秒おきの「笑い声らしさ」と「話し声らしさ」（0〜1）を JSON で出す。
+"""音声ごとに、0.1 秒おきの「笑い声らしさ」と「話し声らしさ」（0〜1）、音の強さ（2 乗平均）を JSON で出す。
 
 標準入力: {"model": <モデルの保存先>, "files": [<16 kHz・モノラル・16 bit の WAV>, ...]}
 モデルは YAMNet（Google、Apache-2.0）。無ければ取得する。
@@ -42,13 +42,15 @@ def scores(file):
         pcm = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
     # i 番目が i * 0.1 秒を中心にした値になるよう、前に半分足す。
     pcm = np.pad(pcm, (WINDOW // 2, WINDOW // 2 + HOP))
-    out = {"laugh": [], "speech": []}
+    out = {"laugh": [], "speech": [], "power": []}
     for at in range(0, len(pcm) - WINDOW, HOP):
         model.set_tensor(source["index"], pcm[at:at + WINDOW].reshape(source["shape"]))
         model.invoke()
         values = model.get_tensor(result)[0]
         out["laugh"].append(round(float(values[LAUGHS].max()), 4))
         out["speech"].append(round(float(values[SPEECH].max()), 4))
+        center = pcm[at + (WINDOW - HOP) // 2:at + (WINDOW + HOP) // 2]
+        out["power"].append(float(np.mean(center ** 2)))
     return out
 
 

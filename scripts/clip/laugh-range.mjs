@@ -14,6 +14,7 @@ const LEAD = 0.15; // 範囲の中で笑い声がこれより弱ければ、話�
 const EDGE = 0.03; // これを下回る所までを範囲にする
 const JOIN_SEC = 1; // 息継ぎなどの切れ目は、ここまでつなげる
 const NEAR_SEC = 3; // 仮の位置からこれより離れた笑い声は、別の場面とみなす
+const QUIET_DB = -27; // 公開済みのわらいごえの 9 割以上は、これより大きい
 const MARGIN_SEC = 0.2;
 
 /** 笑い声らしさの並びから、笑い声の区間を選ぶ。秒は並びの先頭から。 */
@@ -54,7 +55,13 @@ export function laughShare({ laugh, speech }, { start, end }) {
   return laughing === 0 ? 0 : laughing / (laughing + sum(speech));
 }
 
-/** 推定した範囲を動画の先頭からの秒で返す。share は笑い声の割合、leads は笑い声が主役か。見つからなければ null。at も動画の先頭からの秒。 */
+/** span の間の平均の音量（dB）。無音なら -Infinity。 */
+export function laughLevel({ power }, { start, end }) {
+  const list = power.slice(Math.max(0, Math.round(start / STEP_SEC)), Math.round(end / STEP_SEC) + 1);
+  return 10 * Math.log10(list.reduce((a, b) => a + b, 0) / list.length);
+}
+
+/** 推定した範囲を動画の先頭からの秒で返す。share は笑い声の割合、leads は笑い声が主役か、level は音量、quiet は音量が小さいか。見つからなければ null。at も動画の先頭からの秒。 */
 export function laughRange(draft, scores, at, base = root) {
   const { window } = draft;
   const found = nearestLaugh(scores.laugh, at - window.start);
@@ -64,10 +71,14 @@ export function laughRange(draft, scores, at, base = root) {
   const share = laughShare(scores, found);
   const [start, end] = trimQuiet(draft, Math.max(window.start, window.start + found.start - MARGIN_SEC),
     Math.min(window.end, window.start + found.end + MARGIN_SEC), base);
-  return end > start && end - start <= MAX_SEC ? { start, end, share, leads: share >= LEAD } : null;
+  if (end <= start || end - start > MAX_SEC) {
+    return null;
+  }
+  const level = laughLevel(scores, { start: start - window.start, end: end - window.start });
+  return { start, end, share, leads: share >= LEAD, level, quiet: level < QUIET_DB };
 }
 
-/** 下書きごとの笑い声らしさと話し声らしさ。モデルの読み込みを 1 回で済ませるため、まとめて渡す。 */
+/** 下書きごとの笑い声らしさ、話し声らしさ、音の強さ。モデルの読み込みを 1 回で済ませるため、まとめて渡す。 */
 export async function laughScores(ids, base = root) {
   const work = path.join(base, 'drafts', '.tmp-laugh');
   fs.rmSync(work, { recursive: true, force: true });
