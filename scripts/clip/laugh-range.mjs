@@ -10,7 +10,7 @@ import { ffmpeg } from './media.mjs';
 const STEP_SEC = 0.1; // laugh-range.py が値を出す間隔
 // 既存のわらいごえのクリップで、ずれが小さくなるように選んだ値。
 const PEAK = 0.05; // 範囲のどこかでこれ以上なら笑い声とみなす
-const SURE = 0.1; // 最大でもこれ未満なら、弱い候補とする
+const LEAD = 0.15; // 範囲の中で笑い声がこれより弱ければ、話し声などが主役とみなす
 const EDGE = 0.03; // これを下回る所までを範囲にする
 const JOIN_SEC = 1; // 息継ぎなどの切れ目は、ここまでつなげる
 const NEAR_SEC = 3; // 仮の位置からこれより離れた笑い声は、別の場面とみなす
@@ -31,9 +31,8 @@ export function laughSpans(scores) {
       const end = (i - 0.5) * STEP_SEC;
       if (spans.length > 0 && start - spans.at(-1).end <= JOIN_SEC) {
         spans.at(-1).end = end;
-        spans.at(-1).peak = Math.max(spans.at(-1).peak, peak);
       } else {
-        spans.push({ start, end, peak });
+        spans.push({ start, end });
       }
     }
     peak = 0;
@@ -48,19 +47,27 @@ export function nearestLaugh(scores, at) {
   return nearest ?? null;
 }
 
-/** 推定した範囲を動画の先頭からの秒で返す。sure は笑い声とみなす自信があるか。見つからなければ null。at も動画の先頭からの秒。 */
+/** span の間の、笑い声の強さの割合（0〜1）。話し声が重なるほど小さい。 */
+export function laughShare({ laugh, speech }, { start, end }) {
+  const sum = (list) => list.slice(Math.max(0, Math.round(start / STEP_SEC)), Math.round(end / STEP_SEC) + 1).reduce((a, b) => a + b, 0);
+  const laughing = sum(laugh);
+  return laughing === 0 ? 0 : laughing / (laughing + sum(speech));
+}
+
+/** 推定した範囲を動画の先頭からの秒で返す。share は笑い声の割合、leads は笑い声が主役か。見つからなければ null。at も動画の先頭からの秒。 */
 export function laughRange(draft, scores, at, base = root) {
   const { window } = draft;
-  const found = nearestLaugh(scores, at - window.start);
+  const found = nearestLaugh(scores.laugh, at - window.start);
   if (!found) {
     return null;
   }
+  const share = laughShare(scores, found);
   const [start, end] = trimQuiet(draft, Math.max(window.start, window.start + found.start - MARGIN_SEC),
     Math.min(window.end, window.start + found.end + MARGIN_SEC), base);
-  return end > start && end - start <= MAX_SEC ? { start, end, sure: found.peak >= SURE } : null;
+  return end > start && end - start <= MAX_SEC ? { start, end, share, leads: share >= LEAD } : null;
 }
 
-/** 下書きごとの笑い声らしさ。モデルの読み込みを 1 回で済ませるため、まとめて渡す。 */
+/** 下書きごとの笑い声らしさと話し声らしさ。モデルの読み込みを 1 回で済ませるため、まとめて渡す。 */
 export async function laughScores(ids, base = root) {
   const work = path.join(base, 'drafts', '.tmp-laugh');
   fs.rmSync(work, { recursive: true, force: true });

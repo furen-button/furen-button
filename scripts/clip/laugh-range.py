@@ -1,4 +1,4 @@
-"""音声ごとに、0.1 秒おきの「笑い声らしさ」（0〜1）を JSON で出す。
+"""音声ごとに、0.1 秒おきの「笑い声らしさ」と「話し声らしさ」（0〜1）を JSON で出す。
 
 標準入力: {"model": <モデルの保存先>, "files": [<16 kHz・モノラル・16 bit の WAV>, ...]}
 モデルは YAMNet（Google、Apache-2.0）。無ければ取得する。
@@ -18,6 +18,7 @@ SHA256 = "4d8b4a53282dc83ef04e3e7dbc4fbc98082e34e44ed798e16c3a0cdd4c584faf"
 WINDOW = 15600  # モデルが 1 回に聞く長さ（0.975 秒）
 HOP = 1600
 LAUGHS = slice(13, 19)  # Laughter, Baby laughter, Giggle, Snicker, Belly laugh, Chuckle
+SPEECH = slice(0, 6)  # Speech, Child speech, Conversation, Narration, Babbling, Speech synthesizer
 
 req = json.load(sys.stdin)
 if not os.path.exists(req["model"]):
@@ -41,11 +42,13 @@ def scores(file):
         pcm = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
     # i 番目が i * 0.1 秒を中心にした値になるよう、前に半分足す。
     pcm = np.pad(pcm, (WINDOW // 2, WINDOW // 2 + HOP))
-    out = []
+    out = {"laugh": [], "speech": []}
     for at in range(0, len(pcm) - WINDOW, HOP):
         model.set_tensor(source["index"], pcm[at:at + WINDOW].reshape(source["shape"]))
         model.invoke()
-        out.append(round(float(model.get_tensor(result)[0, LAUGHS].max()), 4))
+        values = model.get_tensor(result)[0]
+        out["laugh"].append(round(float(values[LAUGHS].max()), 4))
+        out["speech"].append(round(float(values[SPEECH].max()), 4))
     return out
 
 

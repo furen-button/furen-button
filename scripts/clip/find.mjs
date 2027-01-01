@@ -169,7 +169,7 @@ async function draft(picked, state) {
       const laugh = laughs?.get(d.id);
       let { note } = saved;
       if (c.category === 'waraigoe' && laughs) {
-        const how = laugh ? `${laugh.sure ? '' : '【弱め】笑い声らしさが低い・'}範囲は音声から推定` : '【弱め】音声から笑い声を見つけられず、範囲は仮';
+        const how = laugh ? `${laugh.leads ? '' : '【弱め】笑い声が主役ではないかも・'}範囲は音声から推定（笑い声の割合 ${Math.round(laugh.share * 100)}%）` : '【弱め】音声から笑い声を見つけられず、範囲は仮';
         note = `${how}・${note}`;
       }
       saveDraft(d.id, { ...saved, ...matched, ...laugh, note });
