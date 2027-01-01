@@ -33,7 +33,7 @@ canvas { display: block; width: 100%; height: 120px; margin-top: 12px; backgroun
 #bar { position: sticky; bottom: -16px; max-width: 960px; margin: 12px 0 -16px; padding: 8px 0 16px; background: var(--bg); border-top: 1px solid var(--line); }
 #message { min-height: 1.6em; margin: 0 0 6px; white-space: pre-line; }
 #message.error, #warning { color: var(--accent); }
-footer { display: flex; gap: 8px; }
+footer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 footer .danger { margin-left: auto; }
 [hidden] { display: none !important; }
 </style>
@@ -65,7 +65,13 @@ footer .danger { margin-left: auto; }
   </div>
   <div id="bar">
     <p id="message" role="status"></p>
-    <footer id="footer" hidden><button class="primary" id="adopt">採用する</button><button id="skip">次の下書きへ</button><button class="danger" id="delete">下書きを消す</button></footer>
+    <footer id="footer" hidden>
+      <button class="primary" id="adopt">採用する (A)</button>
+      <button id="prev">前の下書きへ (K)</button>
+      <button id="skip">次の下書きへ (J)</button>
+      <span class="sub">入力欄では Esc を押すとキー操作に戻る</span>
+      <button class="danger" id="delete">下書きを消す (D)</button>
+    </footer>
   </div>
 </main>
 <script type="module">
@@ -80,6 +86,8 @@ let peaks = null;
 let stopAt = null;
 let saveTimer = null;
 let loadId = 0;
+let loaded = null; // 動画を読み終えた下書き
+let heard = null; // 再生が始まった下書き
 
 async function api(action, body) {
   const res = await fetch(`/api/${action}`, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -164,8 +172,9 @@ async function loadWave(buffer) {
   return result.map((v) => v / max);
 }
 
-async function loadVideo(draft) {
+async function loadVideo(draft, autoplay = false) {
   const id = ++loadId;
+  loaded = null;
   peaks = null;
   const res = await fetch(`/video/${draft.id}`);
   if (!res.ok) throw new Error('動画を読めません');
@@ -174,6 +183,8 @@ async function loadVideo(draft) {
   if (video.src) URL.revokeObjectURL(video.src);
   video.src = URL.createObjectURL(blob);
   video.currentTime = draft.start - draft.window.start;
+  loaded = draft;
+  if (autoplay) play(draft.start);
   const wave = await loadWave(await blob.arrayBuffer());
   if (id !== loadId) return;
   peaks = wave;
@@ -237,13 +248,16 @@ function renderCategories() {
   }));
 }
 
-async function select(draft) {
+async function select(draft, autoplay = true) {
+  disarmDelete();
   await save();
   video.pause();
   stopAt = null;
+  heard = null;
   current = draft ?? null;
   renderList();
   if (!current) return;
+  $('list').querySelector('[aria-current=true]').scrollIntoView({ block: 'nearest' });
   say('');
   $('title').textContent = current.title || current.videoId;
   $('link').href = `https://www.youtube.com/watch?v=${current.videoId}&t=${Math.floor(current.start)}`;
@@ -258,7 +272,7 @@ async function select(draft) {
   renderTranscript();
   renderCategories();
   showRange();
-  await loadVideo(current).catch((error) => say(error.message, true));
+  await loadVideo(current, autoplay).catch((error) => say(error.message, true));
 }
 
 function changed() {
@@ -276,9 +290,14 @@ async function save() {
 }
 
 function play(from) {
+  if (loaded !== current) return; // 前の下書きの動画を鳴らさない
   stopAt = current.end;
   video.currentTime = from - current.window.start;
-  video.play();
+  video.play().catch((error) => {
+    // AbortError は、再生が始まる前に止めたか次へ移ったとき。
+    if (error.name === 'NotAllowedError') say('ブラウザが自動再生を止めました。Space で再生できます');
+    else if (error.name !== 'AbortError') say(error.message, true);
+  });
   const tick = () => {
     if (stopAt !== null && current.window.start + video.currentTime >= stopAt) {
       video.pause();
@@ -295,9 +314,11 @@ function toggle() {
   else video.pause();
 }
 
+// 採用か削除をした下書きを一覧から除く。待つ間に別の下書きへ移っていたら、そのままにする。
 function leave(draft) {
   const i = drafts.indexOf(draft);
   drafts.splice(i, 1);
+  if (current !== draft) return renderList();
   current = null;
   return select(drafts[i] ?? drafts[i - 1]);
 }
@@ -322,21 +343,31 @@ $('adopt').onclick = () => busy($('adopt'), '登録しています…', async ()
   const draft = current;
   await save();
   const { fileName, gain } = await api('adopt', { id: draft.id });
-  if (current === draft) await leave(draft);
-  else { drafts.splice(drafts.indexOf(draft), 1); renderList(); }
+  await leave(draft);
   say(`採用しました: ${fileName}${gain === null ? '（短くて音量を測れないので、元の音量のままです）' : ''}`);
 });
 
+// 消すには 2 回の操作が要る。別の下書きへ移るか 4 秒たつと、1 回目は無かったことにする。
 let deleteTimer = null;
-$('delete').onclick = () => {
-  if (deleteTimer === null) {
-    $('delete').textContent = 'もう一度押すと消えます';
-    deleteTimer = setTimeout(() => { deleteTimer = null; $('delete').textContent = '下書きを消す'; }, 4000);
-    return;
-  }
+function armDelete(label) {
+  clearTimeout(deleteTimer);
+  $('delete').textContent = label;
+  deleteTimer = setTimeout(disarmDelete, 4000);
+}
+
+function disarmDelete() {
+  if (deleteTimer === null) return;
   clearTimeout(deleteTimer);
   deleteTimer = null;
-  $('delete').textContent = '下書きを消す';
+  $('delete').textContent = '下書きを消す (D)';
+}
+
+$('delete').onclick = () => {
+  if (deleteTimer === null) {
+    armDelete('もう一度押すと消えます');
+    return;
+  }
+  disarmDelete();
   const draft = current;
   busy($('delete'), '消しています…', async () => {
     await save();
@@ -355,7 +386,10 @@ for (const side of ['before', 'after']) {
   });
 }
 
-$('skip').onclick = () => select(drafts[(drafts.indexOf(current) + 1) % drafts.length]).catch((error) => say(error.message, true));
+const step = (by) => select(drafts[(drafts.indexOf(current) + by + drafts.length) % drafts.length]).catch((error) => say(error.message, true));
+$('skip').onclick = () => step(1);
+$('prev').onclick = () => step(-1);
+video.onplaying = () => { heard = loaded; };
 $('play').onclick = toggle;
 $('playTail').onclick = () => play(Math.max(current.start, current.end - 1));
 $('start').onchange = () => setRange(Number($('start').value), current.end);
@@ -384,10 +418,41 @@ canvas.onpointerdown = (down) => {
   canvas.onpointerup = canvas.onpointercancel = () => { canvas.onpointermove = canvas.onpointerup = canvas.onpointercancel = null; };
 };
 
+const keys = {
+  KeyJ: () => $('skip').click(),
+  KeyK: () => $('prev').click(),
+  // 続けて押して、次の下書きを聞かずに採用しないようにする。
+  KeyA: () => (heard === current ? $('adopt').click() : say('再生してから採用してください（Space で再生）')),
+  // D の連打では消えないよう、確定は Enter にする。
+  KeyD: () => {
+    if ($('delete').disabled) return;
+    document.activeElement?.blur();
+    armDelete('Enter で消す・Esc でやめる');
+  },
+  Escape: disarmDelete,
+};
+
 addEventListener('keydown', (e) => {
-  if (e.code === 'Space' && current && !e.target.closest('input, button')) {
+  if (!current || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  if (e.target.closest('input')) {
+    if (e.code === 'Escape') e.target.blur();
+    return;
+  }
+  if (e.repeat) {
+    // 押しっぱなしで画面が動いたり、ボタンが何度も押されたりしないようにする。
+    if (e.code === 'Space' || e.key === 'Enter') e.preventDefault();
+    return;
+  }
+  const onControl = e.target.closest('button, a');
+  if (e.code === 'Space' && !e.target.closest('button')) {
     e.preventDefault();
     toggle();
+  } else if (e.key === 'Enter' && deleteTimer !== null && !onControl) {
+    e.preventDefault();
+    $('delete').click();
+  } else if (Object.hasOwn(keys, e.code)) {
+    e.preventDefault();
+    keys[e.code]();
   }
 });
 addEventListener('resize', draw);
@@ -395,7 +460,7 @@ addEventListener('beforeunload', (e) => { if (saveTimer !== null) e.preventDefau
 
 try {
   ({ drafts, categories } = await api('drafts'));
-  await select(drafts[0]);
+  await select(drafts[0], false);
 } catch (error) {
   say(error.message, true);
 }
