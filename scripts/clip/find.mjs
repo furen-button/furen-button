@@ -11,9 +11,9 @@ import { findCandidates, matchTranscript, parseCaptions, pickTop } from './candi
 import { parseTime, parseVideo } from './clip.mjs';
 import { draftDir, listDrafts, makeDrafts, normalizeDraft, readDraft, saveDraft } from './drafts.mjs';
 import { NOT_TALK, REACTION, RULES } from './find-rules.mjs';
-import { findLaughs } from './laugh.mjs';
 import { run } from './media.mjs';
 import { loadCategories } from './store.mjs';
+import { findLaughs } from './laugh-range.mjs';
 
 const CHANNEL = 'UCuep1JCrMvSxOGgGhBfJuYw';
 // 梢桃音さんの分と混ざらないよう、保存先はこのリポジトリの中に分ける。
@@ -22,7 +22,6 @@ const CACHE = path.join(root, 'cache/clip-find');
 const ARCHIVE = path.join(CACHE, 'archive');
 const CAPTIONS = path.join(CACHE, 'captions');
 const STATE = path.join(CACHE, 'state.json');
-const LAUGH = 'waraigoe';
 const CAPTIONS_PER_RUN = 10; // 続けて 20 本取ると YouTube に止められた
 const USAGE = `使い方:
   npm run clip:find -- --fetch 10                      チャットを新しい配信から 10 本、字幕を ${CAPTIONS_PER_RUN} 本まで集める
@@ -156,7 +155,7 @@ async function draft(picked, state) {
   }, known)]));
   const { made } = await makeDrafts([...drafts.values()].filter((d) => !fs.existsSync(draftDir(d.id))));
   // 字幕の [笑い] は長さが分からないので、音声から範囲を決める。見つからなければ仮の範囲のままにする。
-  const laughing = [...drafts].filter(([c, d]) => c.category === LAUGH && made.includes(d.id));
+  const laughing = [...drafts].filter(([c, d]) => c.category === 'waraigoe' && made.includes(d.id));
   const laughs = laughing.length === 0 ? new Map() : await findLaughs(laughing.map(([c, d]) => ({ id: d.id, at: c.by === 'speech' ? c.at : (c.start + c.end) / 2 })))
     .catch((error) => {
       console.warn(`⚠️ 笑い声の範囲は推定できませんでした（仮の範囲のまま使えます）: ${error.message}`);
@@ -169,7 +168,7 @@ async function draft(picked, state) {
       const matched = speech && matchTranscript(saved, speech);
       const laugh = laughs?.get(d.id);
       let { note } = saved;
-      if (c.category === LAUGH && laughs) {
+      if (c.category === 'waraigoe' && laughs) {
         note = `${laugh ? '範囲は音声から推定' : '【弱め】音声から笑い声を見つけられず、範囲は仮'}・${note}`;
       }
       saveDraft(d.id, { ...saved, ...matched, ...laugh, note });

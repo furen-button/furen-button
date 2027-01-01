@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { laughSpans, nearestLaugh } from './laugh.mjs';
+import { laughSpans, nearestLaugh } from './laugh-range.mjs';
 
 // 0.1 秒おきの値。[値, 個数] で書く。
 const series = (...runs) => runs.flatMap(([value, count]) => Array(count).fill(value));

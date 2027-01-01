@@ -7,7 +7,7 @@ import { MAX_SEC } from './clip.mjs';
 import { draftDir, readDraft, trimQuiet } from './drafts.mjs';
 import { ffmpeg } from './media.mjs';
 
-const STEP_SEC = 0.1; // laugh.py が値を出す間隔
+const STEP_SEC = 0.1; // laugh-range.py が値を出す間隔
 // 既存のわらいごえのクリップで、ずれが小さくなるように選んだ値。
 const PEAK = 0.1; // 範囲のどこかでこれを超えたら笑い声とみなす
 const EDGE = 0.03; // これを下回る所までを範囲にする
@@ -71,7 +71,7 @@ export async function laughScores(ids, base = root) {
       files.push(wav);
     }
     const result = spawnSync('uv', ['run', '--quiet', '--no-project', '--python', '>=3.11', '--with', 'ai-edge-litert==2.5.1', '--with', 'numpy',
-      'python', path.join(root, 'scripts/clip/laugh.py')], {
+      'python', path.join(root, 'scripts/clip/laugh-range.py')], {
       input: JSON.stringify({ model: path.join(root, 'cache/models/yamnet.tflite'), files }), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
     });
     if (result.status !== 0) {
