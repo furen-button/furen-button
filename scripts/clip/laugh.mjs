@@ -8,7 +8,7 @@ const USUAL_SEC = 150; // ふだんの笑い反応は前後この秒数で見る
 const PARTS = {
   marks: { full: 3, weight: 0.3 }, // 字幕の [笑い] の数
   alone: { full: 5, weight: 0.3 }, // [笑い] の後、次の発言までの秒数。話の途中で少し笑うだけなら短い
-  laughs: { full: 4, weight: 0.25 }, // 笑い反応の人数が、ふだんの何倍か
+  laughs: { full: 12, weight: 0.25 }, // 笑い反応の人数が、ふだんの何倍か
   named: { full: 8, weight: 0.15 }, // 「笑い声」などと書いた人数
 };
 const AUDIO_WEIGHT = 0.7; // 音声の判定値があるときの、その重み
@@ -17,12 +17,11 @@ const median = (values) => [...values].sort((a, b) => a - b)[values.length >> 1]
 
 /** [笑い] の数と、その後に発言が無い秒数（いちばん長いもの）。 */
 export function laughMarks({ text, times }, from, to) {
-  const marks = [...text.matchAll(/(?:\[笑い\])+/g)].map((m) => ({ at: times[m.index], count: m[0].length / 4, next: times[m.index + m[0].length] }))
+  // 続けて付く [叫び声] や [息をのむ音] などの印は、発言とみなさない。
+  const marks = [...text.matchAll(/\[笑い\](?=((?:\[[^\]]*\])*))/g)]
+    .map((m) => ({ at: times[m.index], next: times[m.index + m[0].length + m[1].length] ?? Infinity }))
     .filter((m) => m.at >= from && m.at <= to);
-  return {
-    marks: marks.reduce((sum, m) => sum + m.count, 0),
-    alone: Math.max(0, ...marks.map((m) => Math.min(PARTS.alone.full, (m.next ?? Infinity) - m.at))),
-  };
+  return { marks: marks.length, alone: Math.max(0, ...marks.map((m) => Math.min(PARTS.alone.full, m.next - m.at))) };
 }
 
 /** 場面の後の笑い反応（5 秒ごとの人数）が、ふだんの何倍か。ふだんと同じなら 0、少人数の揺れは数えない。 */
