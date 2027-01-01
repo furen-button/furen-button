@@ -13,6 +13,7 @@ import { draftDir, listDrafts, makeDrafts, normalizeDraft, readDraft, saveDraft 
 import { NOT_TALK, REACTION, RULES } from './find-rules.mjs';
 import { run } from './media.mjs';
 import { loadCategories } from './store.mjs';
+import { findLaughs } from './laugh-range.mjs';
 
 const CHANNEL = 'UCuep1JCrMvSxOGgGhBfJuYw';
 // 梢桃音さんの分と混ざらないよう、保存先はこのリポジトリの中に分ける。
@@ -153,14 +154,25 @@ async function draft(picked, state) {
     note: `候補 ${c.id}・反応 ${c.reaction} 人${c.chat.length > 0 ? `・チャット「${c.chat.slice(0, 3).join(' / ')}」` : ''}${c.speech ? `・字幕「${c.speech}」` : ''}`,
   }, known)]));
   const { made } = await makeDrafts([...drafts.values()].filter((d) => !fs.existsSync(draftDir(d.id))));
+  // 字幕の [笑い] は長さが分からないので、音声から範囲を決める。見つからなければ仮の範囲のままにする。
+  const laughing = [...drafts].filter(([c, d]) => c.category === 'waraigoe' && made.includes(d.id));
+  const laughs = laughing.length === 0 ? new Map() : await findLaughs(laughing.map(([c, d]) => ({ id: d.id, at: c.by === 'speech' ? c.at : (c.start + c.end) / 2 })))
+    .catch((error) => {
+      console.warn(`⚠️ 笑い声の範囲は推定できませんでした（仮の範囲のまま使えます）: ${error.message}`);
+      return null;
+    });
   for (const [c, d] of drafts) {
     if (made.includes(d.id)) {
       const speech = RULES.find((r) => r.category === c.category)?.speech;
       const saved = readDraft(d.id);
       const matched = speech && matchTranscript(saved, speech);
-      if (matched) {
-        saveDraft(d.id, { ...saved, ...matched });
+      const laugh = laughs?.get(d.id);
+      let { note } = saved;
+      if (c.category === 'waraigoe' && laughs) {
+        const how = laugh ? `${laugh.leads && !laugh.quiet ? '' : '【弱め】'}${laugh.leads ? '' : '笑い声が主役ではないかも・'}${laugh.quiet ? '音量が小さいかも・' : ''}範囲は音声から推定（笑い声の割合 ${Math.round(laugh.share * 100)}%、音量 ${Math.round(laugh.level)} dB）` : '【弱め】音声から笑い声を見つけられず、範囲は仮';
+        note = `${how}・${note}`;
       }
+      saveDraft(d.id, { ...saved, ...matched, ...laugh, note });
       state.used.push({ id: c.id, videoId: c.videoId, start: c.start, end: c.end });
     }
   }
