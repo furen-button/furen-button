@@ -10,7 +10,7 @@ import { ffmpeg } from './media.mjs';
 const STEP_SEC = 0.1; // laugh-range.py が値を出す間隔
 // 既存のわらいごえのクリップで、ずれが小さくなるように選んだ値。
 const PEAK = 0.05; // 範囲のどこかでこれ以上なら笑い声とみなす
-const SURE = 0.1; // 最大でもこれ未満なら、自信なしとする
+const SURE = 0.1; // 最大でもこれ未満なら、弱い候補とする
 const EDGE = 0.03; // これを下回る所までを範囲にする
 const JOIN_SEC = 1; // 息継ぎなどの切れ目は、ここまでつなげる
 const NEAR_SEC = 3; // 仮の位置からこれより離れた笑い声は、別の場面とみなす
