@@ -10,7 +10,8 @@ import { loadSounds, root } from '../create_button_element/build-dataset.mjs';
 import { findCandidates, matchTranscript, parseCaptions, pickTop } from './candidates.mjs';
 import { parseTime, parseVideo } from './clip.mjs';
 import { draftDir, listDrafts, makeDrafts, normalizeDraft, readDraft, saveDraft } from './drafts.mjs';
-import { NOT_TALK, REACTION, RULES } from './find-rules.mjs';
+import { LAUGH, NOT_TALK, REACTION, RULES } from './find-rules.mjs';
+import { ranksOf, sortByLaugh } from './laugh.mjs';
 import { run } from './media.mjs';
 import { loadCategories } from './store.mjs';
 
@@ -20,6 +21,8 @@ const ARCHIVER = process.env.YT_COMMENT_ARCHIVER || path.join(root, '../yt-comme
 const CACHE = path.join(root, 'cache/clip-find');
 const ARCHIVE = path.join(CACHE, 'archive');
 const CAPTIONS = path.join(CACHE, 'captions');
+// 音声から笑い声を判定した結果。{ <videoId>: [{ start, end, score }] }、score は 0〜1。無くてもよい。
+const LAUGH_AUDIO = path.join(CACHE, 'laugh-audio.json');
 const STATE = path.join(CACHE, 'state.json');
 const CAPTIONS_PER_RUN = 10; // 続けて 20 本取ると YouTube に止められた
 const USAGE = `使い方:
@@ -30,6 +33,8 @@ const USAGE = `使い方:
   npm run clip:find -- --drop <id,id>                  候補から外す
 
   --category  ${RULES.map((r) => r.category).join('、')}、highlight（盛り上がり。カテゴリは後で決める）
+  --sort      laugh（笑い声らしい順。--category waraigoe の既定）か reaction（反応の多い順。ほかの既定）
+  --check     公開済みのわらいごえと、選んだのに採用しなかった場面の順位を、2 つの並べ方で比べる
   --json      候補を JSON で出す
 
   一度選んだ場面と外した場面は、次から候補に出ない。`;
@@ -49,7 +54,7 @@ function queryArchive() {
     throw new Error('まだチャットを集めていません。先に npm run clip:find -- --fetch 10 を実行してください');
   }
   const result = spawnSync('uv', ['run', '--quiet', '--project', ARCHIVER, 'python', path.join(root, 'scripts/clip/find-query.py')], {
-    input: JSON.stringify({ data: ARCHIVE, pattern: RULES.flatMap((r) => r.chat ?? []).join('|'), reaction: REACTION }),
+    input: JSON.stringify({ data: ARCHIVE, pattern: RULES.flatMap((r) => r.chat ?? []).join('|'), reaction: REACTION, laugh: LAUGH }),
     encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024,
   });
   if (result.status !== 0) {
@@ -74,11 +79,12 @@ function soundRange(sound) {
 
 const knownClips = (state) => [...loadSounds().flatMap(soundRange), ...listDrafts(), ...state.used];
 
-function search(state) {
+function search(clips) {
   const archive = queryArchive();
   const captions = new Map(archive.videos.filter((v) => fs.existsSync(captionFile(v.videoId)))
     .map((v) => [v.videoId, parseCaptions(JSON.parse(fs.readFileSync(captionFile(v.videoId), 'utf8')))]));
-  return { ...archive, captions, candidates: findCandidates({ ...archive, rules: RULES, notTalk: NOT_TALK, captions, clips: knownClips(state) }) };
+  const audio = fs.existsSync(LAUGH_AUDIO) ? JSON.parse(fs.readFileSync(LAUGH_AUDIO, 'utf8')) : {};
+  return { ...archive, captions, candidates: findCandidates({ ...archive, rules: RULES, notTalk: NOT_TALK, captions, audio, clips }) };
 }
 
 async function fetchCaption(videoId) {
@@ -134,7 +140,7 @@ async function fetchAll(count, state) {
 
 function print(candidates) {
   for (const c of candidates) {
-    console.log(`${c.id}  反応 ${c.reaction} 人${c.by !== 'highlight' && c.users ? `・目印 ${c.users} 人` : ''}`);
+    console.log(`${c.id}  反応 ${c.reaction} 人${c.by !== 'highlight' && c.users ? `・目印 ${c.users} 人` : ''}${c.category === 'waraigoe' ? `・笑い声らしさ ${Math.round(c.laugh.score * 100)}` : ''}`);
     console.log(`  ${c.date} ${c.title}`);
     console.log(`  https://www.youtube.com/watch?v=${c.videoId}&t=${Math.max(0, Math.floor(c.start) - 5)}`);
     if (c.speech) {
@@ -143,6 +149,35 @@ function print(candidates) {
     if (c.chat.length > 0) {
       console.log(`  チャット: ${c.chat.join(' / ').slice(0, 120)}`);
     }
+  }
+}
+
+/** 公開済みのわらいごえと、選んだのに採用しなかった場面が、並べ方ごとに何番目に来るかを出す。 */
+function check(state) {
+  const { candidates, videos, captions } = search([]);
+  const collected = new Set(videos.map((v) => v.videoId));
+  const overlaps = (a, b) => a.videoId === b.videoId && a.start < b.end + 2 && a.end > b.start - 2;
+  const clips = loadSounds().filter((s) => String(s.category).split(',').includes('waraigoe')).flatMap(soundRange).filter((c) => collected.has(c.videoId));
+  // 下書きに残っている場面は、まだ決まっていない。
+  const undecided = [...clips, ...listDrafts()];
+  const rejected = state.used.filter((u) => u.id.startsWith('waraigoe/') && collected.has(u.videoId) && !undecided.some((c) => overlaps(c, u)));
+  const byReaction = candidates.filter((c) => c.category === 'waraigoe');
+  const byLaugh = sortByLaugh(byReaction);
+  const summary = (list) => {
+    const found = list.filter((r) => r !== null).sort((a, b) => a - b);
+    return `上位 10 件に ${found.filter((r) => r <= 10).length}、上位 1/4 に ${found.filter((r) => r <= byReaction.length / 4).length}、中央 ${found[found.length >> 1] ?? '－'} 位`;
+  };
+  console.log(`わらいごえの候補は全 ${byReaction.length} 件`);
+  for (const [name, list] of [['公開済み', clips], ['採用しなかった', rejected]]) {
+    const laugh = ranksOf(byLaugh, list);
+    const reaction = ranksOf(byReaction, list);
+    console.log(`\n${name} ${list.length} 件（候補に出たのは ${laugh.filter((r) => r !== null).length} 件）\n笑い声  反応  場面`);
+    list.forEach((c, i) => {
+      const parts = byLaugh[laugh[i] - 1]?.laugh;
+      const detail = parts ? `  印 ${parts.marks}・続く ${parts.alone.toFixed(1)} 秒・前の静かさ ${parts.clear.toFixed(2)}・反応 ${parts.laughs.toFixed(1)} 倍・目印 ${parts.named} 人` : '';
+      console.log(`${String(laugh[i] ?? '－').padStart(5)} ${String(reaction[i] ?? '－').padStart(5)}   https://www.youtube.com/watch?v=${c.videoId}&t=${Math.floor(c.start)}${captions.has(c.videoId) ? '' : '（字幕なし）'}${detail}`);
+    });
+    console.log(`  笑い声らしい順: ${summary(laugh)}\n  反応の多い順:   ${summary(reaction)}`);
   }
 }
 
@@ -174,7 +209,7 @@ async function draft(picked, state) {
 async function main() {
   const text = { type: 'string' };
   const { values } = parseArgs({
-    options: { fetch: text, category: text, limit: { type: 'string', default: '20' }, draft: text, pick: text, drop: text, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
+    options: { fetch: text, category: text, limit: { type: 'string', default: '20' }, draft: text, pick: text, drop: text, sort: text, check: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
   });
   if (values.help) {
     console.log(USAGE);
@@ -185,11 +220,19 @@ async function main() {
     await fetchAll(Number(values.fetch), state);
     return;
   }
+  if (values.check) {
+    check(state);
+    return;
+  }
+  const sort = values.sort ?? (values.category === 'waraigoe' ? 'laugh' : 'reaction');
+  if (!['laugh', 'reaction'].includes(sort)) {
+    throw new Error('--sort は laugh か reaction にしてください');
+  }
   const names = [...RULES.map((r) => r.category), 'highlight'];
   if (values.category && !names.includes(values.category)) {
     throw new Error(`探せるカテゴリは ${names.join('、')} です`);
   }
-  const { candidates, videos, captions } = search(state);
+  const { candidates, videos, captions } = search(knownClips(state));
   const choose = (ids) => ids.split(',').map((id) => id.trim()).filter(Boolean).map((id) => {
     const found = candidates.find((c) => c.id === id);
     if (!found) {
@@ -208,7 +251,8 @@ async function main() {
     await draft(choose(values.pick), state);
     return;
   }
-  const matched = candidates.filter((c) => !values.category || (c.category || 'highlight') === values.category);
+  const inCategory = candidates.filter((c) => !values.category || (c.category || 'highlight') === values.category);
+  const matched = sort === 'laugh' ? sortByLaugh(inCategory) : inCategory;
   const count = Number(values.draft ?? values.limit);
   if (!Number.isInteger(count) || count < 1) {
     throw new Error('件数は 1 以上の整数にしてください');

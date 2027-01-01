@@ -1,4 +1,6 @@
 // チャットと字幕から候補を選ぶ計算。ファイルや通信には触らない。時刻はすべて動画の先頭からの秒。
+import { laughScore } from './laugh.mjs';
+
 const BURST_SEC = 30; // この間に書いた人数を数える
 const GAP_SEC = 45; // 同じ探し方の候補どうしの間隔
 const DELAY_SEC = 5; // チャットは場面より遅れて書かれる
@@ -98,12 +100,14 @@ const together = (burst, speech) => burst.at >= speech.at - 15 && burst.at <= sp
 
 /**
  * 候補を探す。captions は videoId → parseCaptions の結果。
+ * laughs は 5 秒ごとの笑い反応の人数、audio は videoId → 音声の判定値（無くてもよい）。
  * clips は公開済み・下書き・前に選んだ場面（{ videoId, start, end }）で、重なる候補は出さない。
  */
-export function findCandidates({ rules, notTalk, videos, chat, reactions, captions, clips }) {
+export function findCandidates({ rules, notTalk, videos, chat, reactions, captions, clips, laughs = [], audio = {} }) {
   const chatOf = groupByVideo(chat);
   const reactionsOf = groupByVideo(reactions);
   const clipsOf = groupByVideo(clips);
+  const laughsOf = groupByVideo(laughs);
   const out = [];
   for (const video of videos) {
     const { videoId, title, date, duration } = video;
@@ -149,6 +153,7 @@ export function findCandidates({ rules, notTalk, videos, chat, reactions, captio
         ...f, id: `${f.category || 'highlight'}/${videoId}/${Math.floor(f.at)}`, videoId, title, date, start, end, reaction,
         // 目印の語を書いた人は、ただの反応より重く見る。
         score: f.users * (f.by === 'highlight' ? 1 : 3) + reaction,
+        laugh: laughScore({ ...f, start, end }, { caption, laughs: laughsOf.get(videoId), audio: audio[videoId] }),
         speech: caption ? speechBetween(caption, start - 5, end + 3).slice(0, 120) : '',
       });
     }
