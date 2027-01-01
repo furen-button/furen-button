@@ -169,7 +169,8 @@ async function draft(picked, state) {
       const laugh = laughs?.get(d.id);
       let { note } = saved;
       if (c.category === 'waraigoe' && laughs) {
-        note = `${laugh ? '範囲は音声から推定' : '【弱め】音声から笑い声を見つけられず、範囲は仮'}・${note}`;
+        const how = laugh ? `範囲は音声から推定${laugh.sure ? '' : '（自信なし）'}` : '【弱め】音声から笑い声を見つけられず、範囲は仮';
+        note = `${how}・${note}`;
       }
       saveDraft(d.id, { ...saved, ...matched, ...laugh, note });
       state.used.push({ id: c.id, videoId: c.videoId, start: c.start, end: c.end });

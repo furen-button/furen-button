@@ -9,7 +9,8 @@ const rounded = (spans) => spans.map((s) => [s.start, s.end].map((v) => Math.rou
 test('笑い声らしい所を、切れ目をつないで 1 つの区間にする', () => {
   assert.deepEqual(rounded(laughSpans(series([0, 20], [0.5, 10], [0, 5], [0.2, 5], [0, 20]))), [[1.95, 3.95]]);
   assert.deepEqual(rounded(laughSpans(series([0, 10], [0.5, 10], [0, 20], [0.5, 10]))), [[0.95, 1.95], [3.95, 4.95]]);
-  assert.deepEqual(laughSpans(series([0, 10], [0.05, 10], [0, 10])), []);
+  assert.deepEqual(laughSpans(series([0, 10], [0.04, 10], [0, 10])), []);
+  assert.equal(laughSpans(series([0, 10], [0.06, 10], [0, 5], [0.3, 5], [0, 20]))[0].peak, 0.3);
   assert.deepEqual(laughSpans([]), []);
 });
 
