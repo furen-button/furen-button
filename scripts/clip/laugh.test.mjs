@@ -7,14 +7,22 @@ const V = 'aaaaaaaaaaa';
 const caption = (...events) => parseCaptions({ events: events.map(([sec, utf8]) => ({ tStartMs: sec * 1000, segs: [{ utf8 }] })) });
 
 test('[笑い] の数と、次の発言までの長さを見る', () => {
+  const look = (c, from, to) => { const { marks, alone } = laughMarks(c, from, to); return [marks, alone]; };
   const c = caption([10, '[笑い]'], [11, 'それでね'], [20, '[笑い]'], [22, '[笑い]'], [26, 'はい'], [90, '[笑い]']);
-  assert.deepEqual(laughMarks(c, 5, 15), { marks: 1, alone: 1 });
-  assert.deepEqual(laughMarks(c, 15, 30), { marks: 2, alone: 5 });
-  assert.deepEqual(laughMarks(c, 80, 95), { marks: 1, alone: 5 });
-  assert.deepEqual(laughMarks(c, 40, 50), { marks: 0, alone: 0 });
-  assert.deepEqual(laughMarks(caption([10, '[笑い]'], [11, '[叫び声]'], [12, '[笑い]'], [14, 'はい']), 5, 15), { marks: 2, alone: 4 });
+  assert.deepEqual(look(c, 5, 15), [1, 1]);
+  assert.deepEqual(look(c, 15, 30), [2, 5]);
+  assert.deepEqual(look(c, 80, 95), [1, 5]);
+  assert.deepEqual(look(c, 40, 50), [0, 0]);
+  assert.deepEqual(look(caption([10, '[笑い]'], [11, '[叫び声]'], [12, '[笑い]'], [14, 'はい']), 5, 15), [2, 4]);
   // 印が窓の前から続いていても、窓の中の印を数える。
-  assert.deepEqual(laughMarks(caption([10, '[笑い]'], [20, '[笑い]'], [23, 'はい']), 15, 25), { marks: 1, alone: 3 });
+  assert.deepEqual(look(caption([10, '[笑い]'], [20, '[笑い]'], [23, 'はい']), 15, 25), [1, 3]);
+});
+
+test('直前まで話していた笑いは、主役でないとみなす', () => {
+  const clear = (...events) => laughMarks(caption(...events), 5, 15).clear;
+  assert.equal(clear([6, 'ずっと前の長い長い発言です'], [10, '[笑い]']), 1);
+  assert.equal(clear([9, 'うわー。'], [9.5, '[叫び声]'], [10, '[笑い]']), 0.75);
+  assert.equal(clear([9, 'ねえ、まだ引いてないってば聞いてよ'], [10, '[笑い]']), 0);
 });
 
 test('笑い反応は、ふだんとの差で見る', () => {

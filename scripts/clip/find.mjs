@@ -34,7 +34,7 @@ const USAGE = `使い方:
 
   --category  ${RULES.map((r) => r.category).join('、')}、highlight（盛り上がり。カテゴリは後で決める）
   --sort      laugh（笑い声らしい順。--category waraigoe の既定）か reaction（反応の多い順。ほかの既定）
-  --check     公開済みのわらいごえが、候補の何番目に来るかを 2 つの並べ方で比べる
+  --check     公開済みのわらいごえと、選んだのに採用しなかった場面の順位を、2 つの並べ方で比べる
   --json      候補を JSON で出す
 
   一度選んだ場面と外した場面は、次から候補に出ない。`;
@@ -152,21 +152,33 @@ function print(candidates) {
   }
 }
 
-/** 公開済みのわらいごえを除かずに探し、並べ方ごとの順位を出す。 */
-function check() {
+/** 公開済みのわらいごえと、選んだのに採用しなかった場面が、並べ方ごとに何番目に来るかを出す。 */
+function check(state) {
   const { candidates, videos, captions } = search([]);
   const collected = new Set(videos.map((v) => v.videoId));
+  const overlaps = (a, b) => a.videoId === b.videoId && a.start < b.end + 2 && a.end > b.start - 2;
   const clips = loadSounds().filter((s) => String(s.category).split(',').includes('waraigoe')).flatMap(soundRange).filter((c) => collected.has(c.videoId));
+  // 下書きに残っている場面は、まだ決まっていない。
+  const undecided = [...clips, ...listDrafts()];
+  const rejected = state.used.filter((u) => u.id.startsWith('waraigoe/') && collected.has(u.videoId) && !undecided.some((c) => overlaps(c, u)));
   const byReaction = candidates.filter((c) => c.category === 'waraigoe');
-  const ranks = { laugh: ranksOf(sortByLaugh(byReaction), clips), reaction: ranksOf(byReaction, clips) };
-  console.log('笑い声  反応  場面');
-  clips.forEach((c, i) => console.log(`${String(ranks.laugh[i] ?? '－').padStart(5)} ${String(ranks.reaction[i] ?? '－').padStart(5)}   https://www.youtube.com/watch?v=${c.videoId}&t=${Math.floor(c.start)}${captions.has(c.videoId) ? '' : '（字幕なし）'}`));
+  const byLaugh = sortByLaugh(byReaction);
   const summary = (list) => {
     const found = list.filter((r) => r !== null).sort((a, b) => a - b);
     return `上位 10 件に ${found.filter((r) => r <= 10).length}、上位 1/4 に ${found.filter((r) => r <= byReaction.length / 4).length}、中央 ${found[found.length >> 1] ?? '－'} 位`;
   };
-  console.log(`\n🔎 集めた配信の公開済み ${clips.length} 件のうち、候補に出たのは ${ranks.laugh.filter((r) => r !== null).length} 件（わらいごえの候補は全 ${byReaction.length} 件）`);
-  console.log(`  笑い声らしい順: ${summary(ranks.laugh)}\n  反応の多い順:   ${summary(ranks.reaction)}`);
+  console.log(`わらいごえの候補は全 ${byReaction.length} 件`);
+  for (const [name, list] of [['公開済み', clips], ['採用しなかった', rejected]]) {
+    const laugh = ranksOf(byLaugh, list);
+    const reaction = ranksOf(byReaction, list);
+    console.log(`\n${name} ${list.length} 件（候補に出たのは ${laugh.filter((r) => r !== null).length} 件）\n笑い声  反応  場面`);
+    list.forEach((c, i) => {
+      const parts = byLaugh[laugh[i] - 1]?.laugh;
+      const detail = parts ? `  印 ${parts.marks}・続く ${parts.alone.toFixed(1)} 秒・前の静かさ ${parts.clear.toFixed(2)}・反応 ${parts.laughs.toFixed(1)} 倍・目印 ${parts.named} 人` : '';
+      console.log(`${String(laugh[i] ?? '－').padStart(5)} ${String(reaction[i] ?? '－').padStart(5)}   https://www.youtube.com/watch?v=${c.videoId}&t=${Math.floor(c.start)}${captions.has(c.videoId) ? '' : '（字幕なし）'}${detail}`);
+    });
+    console.log(`  笑い声らしい順: ${summary(laugh)}\n  反応の多い順:   ${summary(reaction)}`);
+  }
 }
 
 async function draft(picked, state) {
@@ -209,7 +221,7 @@ async function main() {
     return;
   }
   if (values.check) {
-    check();
+    check(state);
     return;
   }
   const sort = values.sort ?? (values.category === 'waraigoe' ? 'laugh' : 'reaction');
